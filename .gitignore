@@ -1,0 +1,27 @@
+# Build products
+build/
+devel/
+install/
+log/
+.catkin_tools/
+src/build/
+
+# Point cloud data and generated outputs
+*.pcd
+*.bag
+*.db3
+src/input_pcd/
+src/output*_pcd/
+src/output*/
+
+# Local/editor/system files
+.DS_Store
+.vscode/
+.idea/
+.codex/
+.agents/
+src/.codex
+
+# Python cache files
+__pycache__/
+*.py[cod]

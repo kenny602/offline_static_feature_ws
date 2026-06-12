@@ -1,0 +1,16 @@
+# ================================================================
+#  pcd_green 파라미터 설정 파일
+#  원본 PCD를 다운샘플링 후 초록색으로 변환
+# ================================================================
+
+# ── I/O 경로 ─────────────────────────────────────────────────────
+# input_pcd:   /home/rain/normal_static_feature_ws/src/input_pcd/dynamic_6th_floor.pcd
+# output_pcd:  /home/rain/normal_static_feature_ws/src/output_only_downsampled_pcd/downsampled_dynamic_6th_floor.pcd
+
+input_pcd:   /home/rain/data/국토부_GIS_map/map_35m.pcd
+output_pcd:  /home/rain/normal_static_feature_ws/src/output_only_downsampled_pcd/gis_map_35m.pcd
+
+# ── 다운샘플링 ────────────────────────────────────────────────────
+# leaf_size: VoxelGrid leaf size [m]
+# 0.0 으로 설정하면 다운샘플링 없이 색상만 변환
+leaf_size: 0.0

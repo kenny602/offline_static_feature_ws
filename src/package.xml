@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>pillar_static_feature</name>
+  <version>0.1.0</version>
+  <description>Pillar-based static feature extraction from LiDAR point cloud maps</description>
+
+  <maintainer email="todo@todo.com">rain</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <depend>pcl_ros</depend>
+  <depend>pcl_conversions</depend>
+
+  <export></export>
+</package>

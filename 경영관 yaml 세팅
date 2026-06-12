@@ -1,0 +1,143 @@
+# ================================================================
+#  pillar_classifier 파라미터 설정 파일
+#  수정 후 빌드 없이 바로 적용됨
+# ================================================================
+
+# ── I/O 경로 ─────────────────────────────────────────────────────
+# 신공 6층
+# input_pcd:   /home/rain/static_feature_ws/src/input_pcd/dynamic_6th_floor.pcd
+# output_pcd:  /home/rain/static_feature_ws/src/output_corner_define_pcd/per_pillar_normalize_dynamic_removal_6th_floor.pcd
+# output_pcd:  /home/rain/static_feature_ws/src/output_without_ceiling_pcd/per_pillar_fill_ratio_normalize_dynamic_removal_6th_floor.pcd
+# output_pcd:  /home/rain/static_feature_ws/src/output_for_mesh_downsampling_corner/downsampled_corner_dynamic_removal_6th_floor.pcd
+
+# 신공주차장
+# input_pcd:   /home/rain/static_feature_ws/src/input_pcd/신공주차장입구.pcd
+# output_pcd: /home/rain/static_feature_ws/src/output_corner_define_pcd/per_pillar_신공주차장입구.pcd
+
+# 경영관
+input_pcd:   /home/rain/static_feature_ws/src/input_pcd/KyungYoung.pcd
+output_pcd: /home/rain/static_feature_ws/src/output_corner_define_pcd/per_pillar_KyungYoung_0005.pcd
+# output_pcd: /home/rain/static_feature_ws/src/output_for_mesh_downsampling_corner/per_pillar_KyungYoung.pcd
+
+# GIS
+# input_pcd:   /home/rain/data/국토부_GIS_map/map_35m.pcd
+# output_pcd:  /home/rain/static_feature_ws/src/output_corner_define_pcd/GIS_35m.pcd
+
+# ── 전처리: 다운샘플링 ────────────────────────────────────────────
+# use_downsample: 0 = 사용 안 함, 1 = VoxelGrid 다운샘플링 적용
+use_downsample:  0
+# downsample_size: 권장값 = voxel_size / cbrt(n_voxel_min)
+# 예) voxel_size=0.05, n_voxel_min=5 → 0.05/1.71 ≈ 0.029m
+downsample_size: 0.05
+
+# ── 전처리 순서 ───────────────────────────────────────────────────
+# [1] RANSAC 바닥 보정 → z축 수직 정렬
+# [2] 수평 Grid 정렬  → 벽 방향 정렬
+# [3] 다운샘플링
+ 
+# ── RANSAC 바닥 보정 ──────────────────────────────────────────────
+# 0 = 사용 안 함
+# 1 = z값 하위 N% 포인트로 RANSAC → 바닥 평면 추정 → z축 수직 정렬
+use_floor_align:      1
+floor_z_percentile:   10     # [%] 하위 몇 %를 바닥 후보로 사용
+floor_ransac_thresh:  0.05   # [m] inlier 거리 threshold
+floor_ransac_iters:   1000   # RANSAC 반복 횟수
+ 
+# ── Voxel / Pillar 구성 ───────────────────────────────────────────
+voxel_size:    0.1   # [m] classifier 복셀 한 변 길이
+n_voxel_min:   20      # 복셀 내 최소 포인트 수 (이 미만 복셀 제외)
+n_pillar_min:  50     # pillar 내 최소 포인트 수 (이 미만 pillar skip)
+
+# ── Voxel 단위 dynamic 필터링 ─────────────────────────────────────
+# pillar 단위 S값으로 못 잡는 동적 객체 제거
+# (한 자리에 오래 머문 사람: pillar 단위로는 corner처럼 보이지만
+#  voxel 단위로 보면 blob 형태 → S값 높음)
+#
+# 0 = 사용 안 함
+# 1 = 각 voxel에 PCA 수행 → S >= voxel_s_thresh 이면 dynamic voxel 제거
+use_voxel_filter: 0
+voxel_s_thresh:   0.25   # 이 이상인 voxel → dynamic으로 제거
+                          # 낮출수록 엄격 (더 많은 voxel 제거)
+                          # 높일수록 완화 (코너 voxel 보존)
+
+# ── [실험용] 천장 없는 환경 시뮬레이션 ────────────────────────────
+# floor alignment 완료 후 z 상위 N% 포인트 제거 → 천장 없는 것처럼
+# 주차장 등 실외 환경 테스트 용. 일반 실행 시 OFF
+# 0 = 사용 안 함 (원본 유지)
+# 1 = 사용 (z 상위 ceiling_cut_percentile% 제거)
+simulate_no_ceiling:    0
+ceiling_cut_percentile: 18       # [%] 제거할 z 상위 비율
+
+# ── k_span / fill_ratio 필터 ──────────────────────────────────────
+# 0 = 사용 안 함
+# 1 = 사용
+use_span_filter:     1
+ 
+# k_span < H_min_voxel 인 pillar → 전체 제거 (노이즈/낮은 물체)
+# voxel_size=0.1m 기준: 10 → 1.0m, 15 → 1.5m
+H_min_voxel:         0
+ 
+# occupied_ratio = 유효 voxel 수 / k_span
+# 이 이하이면 천장/바닥 근방만 남기고 사이 제거
+fill_ratio_thresh:   0.8
+ 
+# horiz_normal_thresh: α_v = |n̂_v · ẑ| 기준
+# α_v >= 이 값 → 수평면 (천장/바닥) → 보존
+# α_v <  이 값 → 수직/경사면, 가구류 등 → 제거
+# 권장 시작값: 0.8  (약 37° 이내의 수평면만 보존)
+# 높일수록 엄격 (더 수평에 가까운 것만 보존)
+# 낮출수록 완화 (경사면도 보존)
+horiz_normal_thresh: 0.95
+
+# --- 천장 없음 분기: φ 통계 기반 벽 pillar 판정 ---
+# 모든 pillar 대상 (fill_ratio 무관)
+# k_min 제외한 voxel들의 φ_v = arcsin(α_v) 로 mean/std 계산
+#   φ_mean < phi_mean_thresh AND φ_std < phi_std_thresh
+#     → 벽/기둥 pillar → 전체 보존
+#   그 외
+#     → 동적/혼합 pillar → k_min 만 α 로 체크 후 나머지 제거
+# φ ≈ 0    → 수직면 (벽)
+# φ ≈ π/2  → 수평면
+phi_mean_thresh:   0.20  # [rad] ≈ 20° : 이 이하 → 수직 우세
+phi_std_thresh:    0.20   # [rad] ≈ 15° : 이 이하 → 일관됨
+
+# ── Idea 1: Sphericity ────────────────────────────────────────────
+# S = λ3/λ1
+# S >= s_thresh → DYNAMIC 제거
+# 낮출수록 dynamic 제거 엄격 / 높일수록 완화
+# s_thresh: 0.001
+s_thresh: 0.01
+
+# ── Idea 2: Normal 일관성 ─────────────────────────────────────────
+# use_weight: 0 = 단순 평균 (f(N) 없음)
+#             1 = f(N)=1-exp(-N/n_ref) 신뢰도 가중 평균
+use_weight: 1
+# n_ref: f(N) 포화 기준 포인트 수 (use_weight=0이면 무시)
+# 논문 기준 normal 수렴 조건 N≈50 → n_ref=50 권장
+n_ref: 15.0
+
+# mu_thresh: 평균 각도 편차 [rad]
+# mu_theta <= mu_thresh → PLANAR
+# mu_theta >  mu_thresh → CORNER
+# 0.35 rad ≈ 20deg,  0.52 rad ≈ 30deg
+mu_thresh: 0.3
+
+# sigma_thresh: 각도 표준편차 [rad]
+# sigma_theta > sigma_thresh → DYNAMIC (normal 방향 불일치)
+sigma_thresh: 0.45
+
+# ── Per-voxel corner 탐지 (PLANAR pillar 내부) ───────────────────
+# PLANAR로 분류된 pillar에서 각 voxel의 θ_v를 계산하여
+# θ_v > median(θ_v) * corner_multiplier 인 voxel → 빨간색 CORNER
+# 나머지 → 흰색 PLANAR
+# 0 = 사용 안 함, 1 = 사용
+use_voxel_corner:  1
+# 높을수록 엄격 (경계 voxel만 corner), 낮을수록 완화
+corner_multiplier: 5.0
+
+# ── Corner 다운샘플링 (FPS) ──────────────────────────────────────
+# CORNER voxel 내 포인트를 Farthest Point Sampling으로 간추림
+# ImMesh 입력 시 edge mesh 품질 개선 목적
+# 0 = 사용 안 함 (원본 corner 포인트 전량 출력)
+# 1 = 사용 (voxel당 corner_fps_k 개 FPS 샘플링)
+use_corner_downsample: 0

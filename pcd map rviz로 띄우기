@@ -1,0 +1,8 @@
+pcd map을 ros topic으로 띄우는 법
+
+<기본>
+rosrun pcl_ros pcd_to_pointcloud static_6th_floor_downsampled.pcd _frame_id:=map cloud_pcd:=/map_cloud _latch:=true
+
+<옵션>
+-> 2개 이상 띄울거면 cloud_pcd 이름 바꿔주고(raw_cloud) name 지정 아래와 같이 따로 해주기
+rosrun pcl_ros pcd_to_pointcloud downsampled_static_6th_floor.pcd _frame_id:=map cloud_pcd:=/raw_cloud _latch:=true __name:=pcd_raw
