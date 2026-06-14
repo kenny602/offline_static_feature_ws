@@ -25,14 +25,7 @@
 
 # 노은역
 input_pcd:     /home/rain/data/ETRI_노은역/PCD_RESULT/raw_map.pcd
-output_pcd:    /home/rain/generalize_static_feature_ws/src/output_corner_define_pcd/ETRI_노은역/ETRI_20cm_v1.pcd
-
-# ── 전처리: 다운샘플링 ────────────────────────────────────────────
-# use_downsample: 0 = 사용 안 함, 1 = VoxelGrid 다운샘플링 적용
-use_downsample:  0
-# downsample_size: 권장값 = voxel_size / cbrt(n_voxel_min)
-# 예) voxel_size=0.05, n_voxel_min=5 → 0.05/1.71 ≈ 0.029m
-downsample_size: 0.05
+output_pcd:    /home/rain/offline_static_feature_ws/src/output_corner_define_pcd/ETRI_노은역/downsampled/ETRI_10cm.pcd
 
 # ── 전처리 순서 ───────────────────────────────────────────────────
 # [1] RANSAC 바닥 보정 → z축 수직 정렬
@@ -85,10 +78,10 @@ H_min_voxel:         10
 
 # 바닥 부착 낮은 객체/gap 아래 component 제거만 따로 제어
 # 0 = 끔 (기본 span/fill 필터는 유지), 1 = 켬
-use_low_object_filter: 0
+use_low_object_filter: 1
 
-# fill_ratio가 높고 바닥에 붙은 pillar 중 H_min_voxel보다 낮은 것은 제거
-# floor alignment 후 floor_z_ref 기준 [m]. 사람/카트 같은 낮은 동적 객체 억제용
+# fill_ratio가 높고 local floor에 붙은 pillar 중 H_min_voxel보다 낮은 것은 제거
+# 주변 pillar bottom 높이 median 기준 [m]. 사람/카트 같은 낮은 동적 객체 억제용
 height_min:          0.8
 
 # occupied voxel 사이 빈 gap이 이 값 이상이면 아래쪽 component만 제거 후보로 본다.
@@ -115,7 +108,7 @@ horiz_normal_thresh: 0.9
 # 수평 voxel이 주변 bottom voxel median보다 이 값 이상 높으면 제거한다.
 # 0 = 사용 안 함, 1 = 사용
 use_floor_height_filter: 0
-floor_height_radius:     5    # [pillar grid] 주변 bottom 높이 median 탐색 반경
+floor_height_radius:     3    # [pillar grid] 주변 bottom 높이 median 탐색 반경
 floor_height_max:        0.7  # [m] local floor 대비 허용 높이
 
 # --- 천장 없음 분기: φ 통계 기반 벽 pillar 판정 ---
@@ -164,11 +157,11 @@ n_ref: 50.0
 # mu_theta <= mu_thresh → PLANAR
 # mu_theta >  mu_thresh → CORNER
 # 0.35 rad ≈ 20deg,  0.52 rad ≈ 30deg
-mu_thresh: 0.7
+mu_thresh: 0.5
 
 # sigma_thresh: 각도 표준편차 [rad]
 # sigma_theta > sigma_thresh → DYNAMIC (normal 방향 불일치)
-sigma_thresh: 0.7
+sigma_thresh: 0.5
 
 # ── Per-voxel corner 탐지 (PLANAR pillar 내부) ───────────────────
 # PLANAR로 분류된 pillar에서 각 voxel의 θ_v를 계산하여
@@ -185,3 +178,11 @@ corner_multiplier: 5.0
 # 0 = 사용 안 함 (원본 corner 포인트 전량 출력)
 # 1 = 사용 (voxel당 corner_fps_k 개 FPS 샘플링)
 use_corner_downsample: 0
+
+# ── Planar(surface) 다운샘플 (ApproximateVoxelGrid) ───────────────
+# offline static feature map의 planar 점을 voxel당 centroid 1점으로 축약.
+# scan/map matching KD-Tree 입력용. 전체 map은 bbox가 커서 해시 기반
+# ApproximateVoxelGrid 사용(일반 VoxelGrid는 작은 leaf에서 오버플로).
+# use_planar_downsample: 0 = 사용 안 함, 1 = 사용
+use_planar_downsample: 1
+planar_leaf: 0.1            # [m] surface 다운샘플 복셀 크기

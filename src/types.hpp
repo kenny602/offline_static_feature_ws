@@ -128,12 +128,6 @@ struct NormalConsistency
 // ──────────────────────────────────────────────
 struct ClassifyParams
 {
-    // ---- 전처리: 다운샘플링 -------------------------
-    // 0 = 다운샘플링 안 함
-    // 1 = VoxelGrid 다운샘플링 적용
-    int    use_downsample      = 1;
-    float  downsample_size     = 0.05f;  // [m] 다운샘플링 복셀 크기
-
     // ---- 전처리: RANSAC 바닥 보정 -------------------
     // z축을 실제 수직 방향과 정렬
     // 0 = 사용 안 함
@@ -255,4 +249,13 @@ struct ClassifyParams
     // 0 = 사용 안 함 (모든 corner 포인트 출력)
     // 1 = 사용 (voxel당 centroid 1점 출력)
     int    use_corner_downsample = 0;
+
+    // --- Planar(surface) feature voxel-filter 다운샘플 ---
+    // offline static feature map의 planar 점을 voxel당 centroid 1점으로 축약
+    // (online과 동일 방식, scan/map matching KD-Tree 입력용).
+    // 전체 map은 bbox가 커서 일반 VoxelGrid는 작은 leaf에서 정수 인덱스
+    // 오버플로가 나므로 ApproximateVoxelGrid(해시)로 적용한다.
+    // 0 = 사용 안 함, 1 = 사용
+    int    use_planar_downsample = 1;
+    float  planar_leaf           = 0.1f;  // [m] surface 다운샘플 복셀 크기
 };

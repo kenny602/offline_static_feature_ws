@@ -55,8 +55,8 @@ static bool loadConfig(const std::string &path,
         if      (key == "input_pcd")       input_pcd                = val;
         else if (key == "output_pcd")      output_pcd               = val;
         // 전처리 - 다운샘플링
-        else if (key == "use_downsample")  params.use_downsample    = std::stoi(val);
-        else if (key == "downsample_size") params.downsample_size   = std::stof(val);
+        else if (key == "use_planar_downsample") params.use_planar_downsample = std::stoi(val);
+        else if (key == "planar_leaf")     params.planar_leaf       = std::stof(val);
         // 전처리 - RANSAC 좌표계 정렬
         else if (key == "use_floor_align")     params.use_floor_align     = std::stoi(val);
         else if (key == "floor_ransac_thresh") params.floor_ransac_thresh = std::stof(val);
@@ -115,15 +115,10 @@ static void printConfig(const ClassifyParams &params,
                         const std::string    &output_pcd)
 {
     const double r2d = 180.0 / M_PI;
-    double safe_ds = params.voxel_size
-                     / std::cbrt(static_cast<double>(params.n_voxel_min));
 
     std::cout << "\n[파라미터]\n"
               << "  input_pcd          = " << input_pcd  << "\n"
               << "  output_pcd         = " << output_pcd << "\n"
-              << "  use_downsample     = " << params.use_downsample
-              << (params.use_downsample ? " (ON)\n" : " (OFF)\n")
-              << "  downsample_size    = " << params.downsample_size
               << "  use_floor_align    = " << params.use_floor_align
               << (params.use_floor_align ? " (ON)\n" : " (OFF)\n");
  
@@ -203,7 +198,10 @@ static void printConfig(const ClassifyParams &params,
     std::cout << "  use_corner_downsample = " << params.use_corner_downsample
               << (params.use_corner_downsample ? " (ON, Centroid)\n" : " (OFF)\n");
 
+    std::cout << "  use_planar_downsample = " << params.use_planar_downsample
+              << (params.use_planar_downsample ? " (ON, ApproximateVoxelGrid)\n" : " (OFF)\n");
+    if (params.use_planar_downsample)
+        std::cout << "  planar_leaf        = " << params.planar_leaf << " m\n";
+
     std::cout << "\n";
-    if (params.use_downsample && params.downsample_size > safe_ds)
-        std::cout << "  [경고] downsample_size > 권장 상한.\n\n";
 }

@@ -383,6 +383,59 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         return k_min;
     };
 
+    auto bottomVoxelOfPillar = [](const PillarData &pillar)
+        -> const VoxelPoints * {
+        const VoxelPoints *bottom = nullptr;
+        int64_t k_min = std::numeric_limits<int64_t>::max();
+        for (const auto *vox : pillar.voxels)
+        {
+            if (!vox) continue;
+            if (vox->k_index < k_min)
+            {
+                k_min = vox->k_index;
+                bottom = vox;
+            }
+        }
+        return bottom;
+    };
+
+    auto localBottomMedianZ = [&](const auto &source_map,
+                                  const PillarKey &key,
+                                  double &median_z) -> bool {
+        std::vector<double> bottom_zs;
+        const int r = params.floor_height_radius;
+        const int r2 = r * r;
+
+        for (int di = -r; di <= r; ++di)
+        {
+            for (int dj = -r; dj <= r; ++dj)
+            {
+                if (di == 0 && dj == 0) continue;
+                if (di * di + dj * dj > r2) continue;
+
+                PillarKey nb{key.i + di, key.j + dj};
+                auto nb_it = source_map.find(nb);
+                if (nb_it == source_map.end() ||
+                    nb_it->second.voxels.empty())
+                    continue;
+
+                const VoxelPoints *bottom =
+                    bottomVoxelOfPillar(nb_it->second);
+                if (!bottom) continue;
+                bottom_zs.push_back(meanZOfVoxel(bottom));
+            }
+        }
+
+        if (bottom_zs.empty()) return false;
+        std::sort(bottom_zs.begin(), bottom_zs.end());
+        const size_t mid = bottom_zs.size() / 2;
+        if (bottom_zs.size() % 2 == 0)
+            median_z = 0.5 * (bottom_zs[mid - 1] + bottom_zs[mid]);
+        else
+            median_z = bottom_zs[mid];
+        return true;
+    };
+
     for (const auto &kv : pillar_map)
     {
         const PillarData &pillar_orig = kv.second;
@@ -415,6 +468,9 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
  
         if (params.use_span_filter && !ptr->voxels.empty())
         {
+            double local_floor_z = static_cast<double>(floor_z_ref);
+            localBottomMedianZ(pillar_map, kv.first, local_floor_z);
+
             // 큰 vertical gap이 있으면 사람/나뭇잎처럼 서로 떨어진 component로 본다.
             // 아래 component가 바닥 근처의 낮은 물체면 아래쪽만 제거하고,
             // 위쪽 component는 기존 span/fill/φ 분류로 계속 처리한다.
@@ -457,7 +513,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
                         lower_top->k_index - lower_bot->k_index;
                     const bool lower_near_floor =
                         meanZOfVoxel(lower_bot) <=
-                        static_cast<double>(floor_z_ref) + params.height_min;
+                        local_floor_z + params.height_min;
                     const bool lower_too_low =
                         lower_span < static_cast<int64_t>(params.H_min_voxel);
 
@@ -512,7 +568,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
                 k_span < static_cast<int64_t>(params.H_min_voxel);
             const bool bottom_near_floor =
                 vox_bot && meanZOfVoxel(vox_bot) <=
-                    static_cast<double>(floor_z_ref) + params.height_min;
+                    local_floor_z + params.height_min;
 
             // gap이 없더라도 바닥 근처에서 시작한 낮은 component는 동적 객체
             // 후보로 본다. 단, 최하단 voxel이 수평이면 바닥으로 보존한다.
@@ -533,6 +589,25 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
                     emitPlanarVoxel(kv.first, vox_bot, true);
                 continue;
             }
+
+            // // 기본 H_min_voxel 제거도 low-object 필터가 켜졌을 때만 수행한다.
+            // // 단, 최하단 voxel이 수평이면 실제 바닥으로 보고 그 voxel만 보존한다.
+            // if (ptr->voxels.size() != 1 &&
+            //     params.use_low_object_filter &&
+            //     span_too_low)
+            // {
+            //     const bool keep_bottom_floor =
+            //         alphaOfVoxel(vox_bot) >= params.horiz_normal_thresh;
+            //     for (const auto *vox : ptr->voxels)
+            //     {
+            //         if (!vox) continue;
+            //         if (keep_bottom_floor && vox == vox_bot) continue;
+            //         out_span_dynamic_count += static_cast<int>(vox->points.size());
+            //     }
+            //     if (keep_bottom_floor)
+            //         emitPlanarVoxel(kv.first, vox_bot, true);
+            //     continue;
+            // }
 
             // per-pillar α_top (천장 유무 판정에 사용)
             const double alpha_top = alphaOfVoxel(vox_top);
@@ -883,58 +958,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         height_remove_voxel_keys;
     if (needs_height_filter)
     {
-        auto bottomVoxelOfPillar = [](const PillarData &pillar)
-            -> const VoxelPoints * {
-            const VoxelPoints *bottom = nullptr;
-            int64_t k_min = std::numeric_limits<int64_t>::max();
-            for (const auto *vox : pillar.voxels)
-            {
-                if (!vox) continue;
-                if (vox->k_index < k_min)
-                {
-                    k_min = vox->k_index;
-                    bottom = vox;
-                }
-            }
-            return bottom;
-        };
-
-        auto localBottomMedianZ = [&](const PillarKey &key,
-                                      double &median_z) -> bool {
-            std::vector<double> bottom_zs;
-            const int r = params.floor_height_radius;
-            const int r2 = r * r;
-
-            for (int di = -r; di <= r; ++di)
-            {
-                for (int dj = -r; dj <= r; ++dj)
-                {
-                    if (di == 0 && dj == 0) continue;
-                    if (di * di + dj * dj > r2) continue;
-
-                    PillarKey nb{key.i + di, key.j + dj};
-                    auto nb_it = survived_map.find(nb);
-                    if (nb_it == survived_map.end() ||
-                        nb_it->second.voxels.empty())
-                        continue;
-
-                    const VoxelPoints *bottom =
-                        bottomVoxelOfPillar(nb_it->second);
-                    if (!bottom) continue;
-                    bottom_zs.push_back(meanZOfVoxel(bottom));
-                }
-            }
-
-            if (bottom_zs.empty()) return false;
-            std::sort(bottom_zs.begin(), bottom_zs.end());
-            const size_t mid = bottom_zs.size() / 2;
-            if (bottom_zs.size() % 2 == 0)
-                median_z = 0.5 * (bottom_zs[mid - 1] + bottom_zs[mid]);
-            else
-                median_z = bottom_zs[mid];
-            return true;
-        };
-
         for (const auto &kv : height_filter_voxel_keys)
         {
             auto pillar_it = survived_map.find(kv.first);
@@ -942,7 +965,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
 
             double local_floor_z = 0.0;
             const bool has_local_floor =
-                localBottomMedianZ(kv.first, local_floor_z);
+                localBottomMedianZ(survived_map, kv.first, local_floor_z);
 
             for (const auto *vox : pillar_it->second.voxels)
             {

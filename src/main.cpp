@@ -6,7 +6,7 @@
 #include <pcl/io/pcd_io.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
-#include <pcl/filters/voxel_grid.h>
+#include <pcl/filters/approximate_voxel_grid.h>
 
 #include <fstream>
 #include <iostream>
@@ -129,14 +129,14 @@ int main(int argc, char **argv)
     printConfig(params, input_pcd, output_pcd);
  
     // ── [1/4] PCD 로드 ────────────────────────────────────────────────────
-    std::cout << "[1/4] PCD 로드 중: " << input_pcd << " ...\n";
+    std::cout << "[1/3] PCD 로드 중: " << input_pcd << " ...\n";
     pcl::PointCloud<pcl::PointXYZ>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZ>());
     if (pcl::io::loadPCDFile<pcl::PointXYZ>(input_pcd, *cloud) < 0)
     { std::cerr<<"  오류: PCD 파일을 열 수 없습니다.\n"; return 1; }
     std::cout << "  로드 완료. 포인트 수: " << cloud->size() << "\n\n";
  
     // ── [2/4] RANSAC 바닥 보정 ────────────────────────────────────────────
-    std::cout << "[2/4] RANSAC 바닥 보정 중 ...\n";
+    std::cout << "[2/3] RANSAC 바닥 보정 중 ...\n";
     Eigen::Matrix3f floor_R = Eigen::Matrix3f::Identity();
     float floor_z_ref = 0.0f;
     if (params.use_floor_align)
@@ -155,25 +155,8 @@ int main(int argc, char **argv)
         std::cout << "\n";
     }
  
-    // ── [3/4] 다운샘플링 ──────────────────────────────────────────────────
-    std::cout << "[3/4] 다운샘플링 중 ...\n";
-    if (params.use_downsample == 1)
-    {
-        pcl::PointCloud<pcl::PointXYZ>::Ptr ds(new pcl::PointCloud<pcl::PointXYZ>());
-        pcl::VoxelGrid<pcl::PointXYZ> vg;
-        vg.setInputCloud(cloud);
-        vg.setLeafSize(params.downsample_size,
-                       params.downsample_size,
-                       params.downsample_size);
-        vg.filter(*ds);
-        std::cout << "  완료: " << cloud->size() << " → " << ds->size() << "\n";
-        cloud = ds;
-    }
-    else std::cout << "  use_downsample=0, 생략\n";
-    std::cout << "\n";
- 
-    // ── [4/4] Voxel / Pillar Map 구성 ────────────────────────────────────
-    std::cout << "[4/4] Voxel / Pillar Map 구성 및 분류 중 ...\n";
+    // ── [3/3] Voxel / Pillar Map 구성 ────────────────────────────────────
+    std::cout << "[3/3] Voxel / Pillar Map 구성 및 분류 중 ...\n";
     auto t0 = std::chrono::steady_clock::now();
  
     std::unordered_map<VoxelKey,  VoxelPoints, VoxelKeyHash>  voxel_map;
@@ -489,6 +472,31 @@ int main(int argc, char **argv)
     { std::cerr<<"  오류: surface PCD 저장 실패.\n"; return 1; }
     std::cout << "  저장 완료. surface 포인트 수: "
               << surface_result->size() << "\n";
+
+    // ── planar(surface) voxel-filter 다운샘플 → KD-Tree 입력용 (_surface_ds) ──
+    // 전체 map은 bbox가 커서 일반 VoxelGrid는 작은 leaf에서 정수 인덱스
+    // 오버플로(다운샘플 미적용)가 나므로 ApproximateVoxelGrid(해시)로 적용.
+    if (params.use_planar_downsample && surface_result && !surface_result->empty())
+    {
+        pcl::PointCloud<pcl::PointXYZRGB>::Ptr surface_ds(
+            new pcl::PointCloud<pcl::PointXYZRGB>());
+        pcl::ApproximateVoxelGrid<pcl::PointXYZRGB> avg;
+        avg.setInputCloud(surface_result);
+        avg.setLeafSize(params.planar_leaf, params.planar_leaf, params.planar_leaf);
+        avg.filter(*surface_ds);
+        surface_ds->width  = static_cast<uint32_t>(surface_ds->size());
+        surface_ds->height = 1;
+        surface_ds->is_dense = true;
+
+        const std::string surface_ds_output =
+            addSuffixBeforeExtension(output_pcd, "_surface_ds");
+        std::cout << "Planar surface 다운샘플 저장 중: " << surface_ds_output << " ...\n";
+        if (!saveFeatureCloud(surface_ds_output, surface_ds))
+        { std::cerr<<"  오류: surface_ds PCD 저장 실패.\n"; return 1; }
+        std::cout << "  저장 완료. surface_ds 포인트 수: "
+                  << surface_result->size() << " → " << surface_ds->size()
+                  << " (leaf=" << params.planar_leaf << " m)\n";
+    }
 
     if (params.use_floor_align)
         std::cout << "  ※ 출력 PCD는 RANSAC 바닥 보정된 좌표계 기준\n";
