@@ -49,3 +49,23 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     int &out_voxel_corner_count,    // PLANAR 벽 pillar 내 빨간색 voxel corner 포인트 수
     int &out_wall_pillar_count,     // per-voxel corner 탐지 대상 벽 pillar 수
     int &out_corner_ds_removed);    // FPS 다운샘플링으로 제거된 corner 포인트 수
+
+// ── Geometric primitive map (per-class voxel filter) ─────────────────────
+//
+//  분류 완료된 색상 클라우드(classified)에서 살아남은 voxel을 클래스별로 모아
+//  voxel마다 geometric primitive 1개를 생성한다.
+//   - 기하(방향·residual)는 분류 voxel(voxel_size) 스케일의 캐시 PCA 재사용
+//       surface: normal = u3,        residual = λ3 / Σλ
+//       corner : direction = u1,     residual = (λ2+λ3) / Σλ
+//   - 위치(centroid)만 클래스별 v_store 해상도로 리샘플 (재PCA 없음)
+//  출력은 PointXYZRGBNormal 2종(surface/corner):
+//   XYZ=centroid, RGB=클래스 색, Normal=u3 또는 u1, curvature=residual
+void buildPrimitiveMaps(
+    const pcl::PointCloud<pcl::PointXYZRGB>::Ptr &classified,
+    const std::unordered_map<VoxelKey, VoxelPoints, VoxelKeyHash> &voxel_map,
+    const ClassifyParams &params,
+    pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr &surface_primitives,
+    pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr &corner_primitives,
+    int &out_surface_count,
+    int &out_corner_count,
+    int &out_rejected_count);
