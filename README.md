@@ -45,6 +45,7 @@ voxel 집합과 그 클래스는 최종 분류 클라우드에서 복원한다(�
 `src/pillar_pca.cpp`의 `buildPrimitiveMaps()`.
 
 ---------------------------영어---------------------------
+
 Alongside the classified point cloud, `pillar_classifier` emits a compact
 *geometric feature map* in which each surviving voxel becomes **one geometric
 primitive** instead of raw points. This lets an online localizer run
@@ -76,6 +77,7 @@ the class tag, as the `_corner` / `_surface` split already uses). Entry point:
 | `min_points_per_cell`  | `1`    | 포인트 수가 이 값 미만인 프리미티브 셀 제거     |
 
 ---------------------------영어---------------------------
+
 | key                    | default | meaning                                                  |
 |------------------------|---------|----------------------------------------------------------|
 | `enable_primitive_map` | `1`     | emit the geometric primitive map                         |
