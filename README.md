@@ -44,7 +44,7 @@ voxel 집합과 그 클래스는 최종 분류 클라우드에서 복원한다(�
 이미 `_corner` / `_surface` 분리에서 쓰는 방식). 진입점:
 `src/pillar_pca.cpp`의 `buildPrimitiveMaps()`.
 
----------------------------영어---------------------------
+#### 영어
 
 Alongside the classified point cloud, `pillar_classifier` emits a compact
 *geometric feature map* in which each surviving voxel becomes **one geometric
@@ -76,7 +76,7 @@ the class tag, as the `_corner` / `_surface` split already uses). Entry point:
 | `v_store_edge`         | `0.05` | [m] corner/edge 프리미티브 voxel 필터 크기      |
 | `min_points_per_cell`  | `1`    | 포인트 수가 이 값 미만인 프리미티브 셀 제거     |
 
----------------------------영어---------------------------
+#### 영어
 
 | key                    | default | meaning                                                  |
 |------------------------|---------|----------------------------------------------------------|
