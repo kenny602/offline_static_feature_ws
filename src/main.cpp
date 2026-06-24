@@ -114,6 +114,40 @@ static bool saveFeatureCloud(
     }
 }
  
+static bool saveNormalCloud(
+    const std::string &path,
+    const pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr &cloud)
+{
+    if (!cloud || cloud->empty())
+    {
+        std::ofstream out(path.c_str(), std::ios::out | std::ios::trunc);
+        if (!out.is_open())
+            return false;
+        out << "# .PCD v0.7 - Point Cloud Data file format\n"
+            << "VERSION 0.7\n"
+            << "FIELDS x y z rgb normal_x normal_y normal_z curvature\n"
+            << "SIZE 4 4 4 4 4 4 4 4\n"
+            << "TYPE F F F F F F F F\n"
+            << "COUNT 1 1 1 1 1 1 1 1\n"
+            << "WIDTH 0\n"
+            << "HEIGHT 1\n"
+            << "VIEWPOINT 0 0 0 1 0 0 0\n"
+            << "POINTS 0\n"
+            << "DATA ascii\n";
+        return true;
+    }
+
+    try
+    {
+        return pcl::io::savePCDFileBinary(path, *cloud) >= 0;
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "  예외: " << e.what() << "\n";
+        return false;
+    }
+}
+
 int main(int argc, char **argv)
 {
     std::string config_path = "params.yaml";
@@ -496,6 +530,38 @@ int main(int argc, char **argv)
         std::cout << "  저장 완료. surface_ds 포인트 수: "
                   << surface_result->size() << " → " << surface_ds->size()
                   << " (leaf=" << params.planar_leaf << " m)\n";
+    }
+
+    // ── [신규] Geometric primitive map (per-class voxel filter) ────────────
+    //   분류 voxel 캐시 PCA 재사용 + 클래스별 voxel filter로 primitive 생성.
+    //   출력: <output>_surface_primitives.pcd / <output>_corner_primitives.pcd
+    if (params.enable_primitive_map)
+    {
+        pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr surf_prim, edge_prim;
+        int prim_surf = 0, prim_edge = 0, prim_rej = 0;
+        buildPrimitiveMaps(result, voxel_map, params,
+                           surf_prim, edge_prim,
+                           prim_surf, prim_edge, prim_rej);
+
+        std::cout << "[primitives] surface=" << prim_surf
+                  << " (v_store=" << params.v_store_surface << " m), corner=" << prim_edge
+                  << " (v_store=" << params.v_store_edge << " m), rejected(min_points<"
+                  << params.min_points_per_cell << ")=" << prim_rej << "\n";
+
+        const std::string surf_prim_out =
+            addSuffixBeforeExtension(output_pcd, "_surface_primitives");
+        const std::string edge_prim_out =
+            addSuffixBeforeExtension(output_pcd, "_corner_primitives");
+
+        std::cout << "Surface primitive 저장 중: " << surf_prim_out << " ...\n";
+        if (!saveNormalCloud(surf_prim_out, surf_prim))
+        { std::cerr<<"  오류: surface primitive PCD 저장 실패.\n"; return 1; }
+        std::cout << "  저장 완료. surface primitive 수: " << surf_prim->size() << "\n";
+
+        std::cout << "Corner primitive 저장 중: " << edge_prim_out << " ...\n";
+        if (!saveNormalCloud(edge_prim_out, edge_prim))
+        { std::cerr<<"  오류: corner primitive PCD 저장 실패.\n"; return 1; }
+        std::cout << "  저장 완료. corner primitive 수: " << edge_prim->size() << "\n";
     }
 
     if (params.use_floor_align)
