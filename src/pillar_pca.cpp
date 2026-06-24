@@ -11,7 +11,8 @@
 // ─────────────────────────────────────────────────────────────────────────
 static bool eigenDecompose(const std::vector<Eigen::Vector3f> &pts,
                             double &l1, double &l2, double &l3,
-                            Eigen::Vector3d &evec_min)
+                            Eigen::Vector3d &evec_min,
+                            Eigen::Vector3d &evec_max)
 {
     const int N = static_cast<int>(pts.size());
     if (N < 3) return false;
@@ -31,7 +32,11 @@ static bool eigenDecompose(const std::vector<Eigen::Vector3f> &pts,
     l1 = solver.eigenvalues()(2);
     l2 = solver.eigenvalues()(1);
     l3 = solver.eigenvalues()(0);
+    // SelfAdjointEigenSolver는 고유값을 오름차순으로 정렬한다.
+    //   col(0) = λ_min eigenvector (surface normal, u3)
+    //   col(2) = λ_max eigenvector (edge direction, u1) — 같은 분해에서 그대로 추출
     evec_min = solver.eigenvectors().col(0).normalized();
+    evec_max = solver.eigenvectors().col(2).normalized();
     return true;
 }
 
@@ -45,7 +50,8 @@ static bool ensureVoxelPCA(const VoxelPoints &voxel)
                                      voxel.lambda1,
                                      voxel.lambda2,
                                      voxel.lambda3,
-                                     voxel.normal);
+                                     voxel.normal,
+                                     voxel.direction);
     return voxel.pca_valid;
 }
 
@@ -227,6 +233,142 @@ static Eigen::Vector3f voxelCentroid(const std::vector<Eigen::Vector3f> &pts)
     Eigen::Vector3f c = Eigen::Vector3f::Zero();
     for (const auto &p : pts) c += p;
     return c / static_cast<float>(pts.size());
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  Geometric primitive map (per-class voxel filter)
+//
+//  분류 완료된 색상 클라우드에서 살아남은 voxel을 클래스별로 모아 voxel마다
+//  primitive 1개를 만든다. 기하(방향·residual)는 분류 voxel 스케일의 캐시 PCA를
+//  그대로 재사용하고(재PCA 없음), 위치(centroid)만 클래스별 v_store 해상도로
+//  리샘플한다.
+//   - v_store == voxel_size : voxel ↔ primitive 1:1
+//   - v_store <  voxel_size : voxel 내부를 v_store bin으로 세분 (위치 dense,
+//                             방향·residual은 부모 voxel 공유)
+//   - v_store >  voxel_size : 여러 voxel을 v_store cell로 묶음 (방향·residual은
+//                             점 수 가중 평균, 부호 정렬)
+// ─────────────────────────────────────────────────────────────────────────
+void buildPrimitiveMaps(
+    const pcl::PointCloud<pcl::PointXYZRGB>::Ptr &classified,
+    const std::unordered_map<VoxelKey, VoxelPoints, VoxelKeyHash> &voxel_map,
+    const ClassifyParams &params,
+    pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr &surface_primitives,
+    pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr &corner_primitives,
+    int &out_surface_count,
+    int &out_corner_count,
+    int &out_rejected_count)
+{
+    surface_primitives.reset(new pcl::PointCloud<pcl::PointXYZRGBNormal>());
+    corner_primitives.reset(new pcl::PointCloud<pcl::PointXYZRGBNormal>());
+    out_surface_count  = 0;
+    out_corner_count   = 0;
+    out_rejected_count = 0;
+    if (!classified || classified->empty() || params.voxel_size <= 0.0f)
+        return;
+
+    const float inv_classify = 1.0f / params.voxel_size;
+
+    // 1) 최종 색상 클라우드에서 살아남은 voxel의 클래스 복원.
+    //    색상이 곧 클래스 태그 (흰색=surface, 그 외=corner) — splitFeatureClasses와 동일.
+    std::unordered_map<VoxelKey, bool, VoxelKeyHash> surviving; // true = surface
+    surviving.reserve(classified->size());
+    for (const auto &pt : classified->points)
+    {
+        VoxelKey key;
+        key.i = static_cast<int64_t>(std::floor(pt.x * inv_classify));
+        key.j = static_cast<int64_t>(std::floor(pt.y * inv_classify));
+        key.k = static_cast<int64_t>(std::floor(pt.z * inv_classify));
+        const bool is_surface = (pt.r > 200 && pt.g > 200 && pt.b > 200);
+        surviving[key] = is_surface; // voxel 1개 = 단일 클래스
+    }
+
+    struct CellAccum
+    {
+        Eigen::Vector3d sum_pos = Eigen::Vector3d::Zero();
+        Eigen::Vector3d sum_dir = Eigen::Vector3d::Zero(); // 부호 정렬 후 누적
+        Eigen::Vector3d ref_dir = Eigen::Vector3d::Zero(); // 부호 정렬 기준
+        double   sum_res = 0.0;
+        uint32_t n       = 0;
+    };
+
+    auto buildClass = [&](bool want_surface, float v_store,
+                          uint8_t cr, uint8_t cg, uint8_t cb,
+                          pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr &out,
+                          int &out_count)
+    {
+        if (v_store <= 0.0f) return;
+        const float inv_store = 1.0f / v_store;
+        std::unordered_map<VoxelKey, CellAccum, VoxelKeyHash> cells;
+
+        for (const auto &sv : surviving)
+        {
+            if (sv.second != want_surface) continue;
+            auto it = voxel_map.find(sv.first);
+            if (it == voxel_map.end()) continue;
+            const VoxelPoints &vox = it->second;
+            if (!ensureVoxelPCA(vox)) continue;
+
+            // 부모 voxel 기하 (분류 스케일, 재PCA 없음)
+            Eigen::Vector3d dir = want_surface ? vox.normal : vox.direction;
+            if (dir.norm() < 1e-9) continue;
+            dir.normalize();
+            const double lsum = vox.lambda1 + vox.lambda2 + vox.lambda3;
+            double residual = 0.0;
+            if (lsum > 1e-12)
+                residual = want_surface ? (vox.lambda3 / lsum)
+                                        : ((vox.lambda2 + vox.lambda3) / lsum);
+
+            // 위치만 v_store 해상도로 리샘플
+            for (const auto &p : vox.points)
+            {
+                VoxelKey ck;
+                ck.i = static_cast<int64_t>(std::floor(p.x() * inv_store));
+                ck.j = static_cast<int64_t>(std::floor(p.y() * inv_store));
+                ck.k = static_cast<int64_t>(std::floor(p.z() * inv_store));
+                CellAccum &c = cells[ck];
+                c.sum_pos += p.cast<double>();
+                Eigen::Vector3d d = dir;
+                if (c.n == 0)                    c.ref_dir = d;
+                else if (d.dot(c.ref_dir) < 0.0) d = -d;
+                c.sum_dir += d;
+                c.sum_res += residual;
+                c.n       += 1;
+            }
+        }
+
+        out->reserve(cells.size());
+        for (const auto &ckv : cells)
+        {
+            const CellAccum &c = ckv.second;
+            if (static_cast<int>(c.n) < params.min_points_per_cell)
+            { out_rejected_count += 1; continue; }
+
+            Eigen::Vector3d dir = c.sum_dir;
+            if (dir.norm() < 1e-9) { out_rejected_count += 1; continue; }
+            dir.normalize();
+            const Eigen::Vector3d centroid = c.sum_pos / static_cast<double>(c.n);
+
+            pcl::PointXYZRGBNormal q;
+            q.x = static_cast<float>(centroid.x());
+            q.y = static_cast<float>(centroid.y());
+            q.z = static_cast<float>(centroid.z());
+            q.r = cr; q.g = cg; q.b = cb;
+            q.normal_x  = static_cast<float>(dir.x());
+            q.normal_y  = static_cast<float>(dir.y());
+            q.normal_z  = static_cast<float>(dir.z());
+            q.curvature = static_cast<float>(c.sum_res / static_cast<double>(c.n));
+            out->push_back(q);
+            out_count += 1;
+        }
+        out->width    = static_cast<uint32_t>(out->size());
+        out->height   = 1;
+        out->is_dense = true;
+    };
+
+    buildClass(true,  params.v_store_surface, 255, 255, 255,
+               surface_primitives, out_surface_count);
+    buildClass(false, params.v_store_edge,      0,   0, 255,
+               corner_primitives,  out_corner_count);
 }
 
 

@@ -104,6 +104,11 @@ static bool loadConfig(const std::string &path,
         else if (key == "corner_multiplier")   params.corner_multiplier   = std::stod(val);
         // Corner 다운샘플링 (FPS)
         else if (key == "use_corner_downsample") params.use_corner_downsample = std::stoi(val);
+        // [신규] Geometric primitive map (per-class voxel filter)
+        else if (key == "enable_primitive_map") params.enable_primitive_map = std::stoi(val);
+        else if (key == "v_store_surface")      params.v_store_surface      = std::stof(val);
+        else if (key == "v_store_edge")         params.v_store_edge         = std::stof(val);
+        else if (key == "min_points_per_cell")  params.min_points_per_cell  = std::stoi(val);
         else
             std::cerr << "[config] 알 수 없는 키 무시: " << key << "\n";
     }
@@ -202,6 +207,13 @@ static void printConfig(const ClassifyParams &params,
               << (params.use_planar_downsample ? " (ON, ApproximateVoxelGrid)\n" : " (OFF)\n");
     if (params.use_planar_downsample)
         std::cout << "  planar_leaf        = " << params.planar_leaf << " m\n";
+
+    std::cout << "  enable_primitive_map  = " << params.enable_primitive_map
+              << (params.enable_primitive_map ? " (ON)\n" : " (OFF)\n");
+    if (params.enable_primitive_map)
+        std::cout << "  v_store_surface    = " << params.v_store_surface << " m\n"
+                  << "  v_store_edge       = " << params.v_store_edge << " m\n"
+                  << "  min_points_per_cell= " << params.min_points_per_cell << "\n";
 
     std::cout << "\n";
 }

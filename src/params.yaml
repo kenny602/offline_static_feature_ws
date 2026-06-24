@@ -186,3 +186,16 @@ use_corner_downsample: 0
 # use_planar_downsample: 0 = 사용 안 함, 1 = 사용
 use_planar_downsample: 1
 planar_leaf: 0.1            # [m] surface 다운샘플 복셀 크기
+
+# ── [신규] Geometric primitive map (per-class voxel filter) ───────
+# 분류된 voxel의 캐시 PCA(normal=u3, direction=u1, λ)를 재사용해
+# voxel마다 geometric primitive(centroid + normal/direction + residual)를
+# 생성한다. 기하는 분류 voxel(voxel_size) 스케일에서 산정(재PCA 없음),
+# 위치(centroid)만 클래스별 voxel filter 크기로 리샘플한다.
+# 출력: <output>_surface_primitives.pcd / <output>_corner_primitives.pcd
+#   PointXYZRGBNormal — RGB=클래스색, Normal=u3(surface)/u1(edge), curvature=residual
+#   RViz: PointCloud2(RGB)로 색 + Normals display로 방향 화살표 동시 확인
+enable_primitive_map: 1
+v_store_surface: 0.2       # [m] surface primitive voxel filter (하이퍼파라미터)
+v_store_edge:    0.05      # [m] corner  primitive voxel filter (하이퍼파라미터)
+min_points_per_cell: 1     # primitive cell 최소 점 수 게이트 (1=비어있지 않은 셀 모두)

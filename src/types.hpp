@@ -68,7 +68,8 @@ struct VoxelPoints
     mutable bool pca_computed = false;
     mutable bool pca_valid    = false;
     mutable double lambda1 = 0.0, lambda2 = 0.0, lambda3 = 0.0;
-    mutable Eigen::Vector3d normal = Eigen::Vector3d::Zero();
+    mutable Eigen::Vector3d normal    = Eigen::Vector3d::Zero(); // λ_min eigenvector (surface normal, u3)
+    mutable Eigen::Vector3d direction = Eigen::Vector3d::Zero(); // λ_max eigenvector (edge direction, u1)
 };
 
 // ──────────────────────────────────────────────
@@ -258,4 +259,14 @@ struct ClassifyParams
     // 0 = 사용 안 함, 1 = 사용
     int    use_planar_downsample = 1;
     float  planar_leaf           = 0.1f;  // [m] surface 다운샘플 복셀 크기
+
+    // --- [신규] Geometric primitive map (per-class voxel filter) ---
+    // 분류된 voxel의 캐시 PCA(normal=u3, direction=u1, λ)를 재사용해 voxel마다
+    // geometric primitive(centroid + normal/direction + residual)를 만든다.
+    // 기하는 분류 voxel(voxel_size) 스케일에서 산정(재PCA 없음), 위치(centroid)만
+    // 클래스별 v_store 해상도로 리샘플한다.
+    int    enable_primitive_map  = 1;
+    float  v_store_surface       = 0.2f;  // [m] surface primitive voxel filter
+    float  v_store_edge          = 0.05f; // [m] corner  primitive voxel filter
+    int    min_points_per_cell   = 1;     // primitive cell 최소 점 수 게이트
 };
