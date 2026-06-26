@@ -109,6 +109,9 @@ static bool loadConfig(const std::string &path,
         else if (key == "v_store_surface")      params.v_store_surface      = std::stof(val);
         else if (key == "v_store_edge")         params.v_store_edge         = std::stof(val);
         else if (key == "min_points_per_cell")  params.min_points_per_cell  = std::stoi(val);
+        // [신규] Corner 오탐 정정 (2D 수평 self-gate)
+        else if (key == "enable_corner_refine") params.enable_corner_refine = std::stoi(val);
+        else if (key == "corner_self_thresh")   params.corner_self_thresh   = std::stod(val);
         else
             std::cerr << "[config] 알 수 없는 키 무시: " << key << "\n";
     }
@@ -214,6 +217,12 @@ static void printConfig(const ClassifyParams &params,
         std::cout << "  v_store_surface    = " << params.v_store_surface << " m\n"
                   << "  v_store_edge       = " << params.v_store_edge << " m\n"
                   << "  min_points_per_cell= " << params.min_points_per_cell << "\n";
+
+    std::cout << "  enable_corner_refine  = " << params.enable_corner_refine
+              << (params.enable_corner_refine ? " (ON)\n" : " (OFF)\n");
+    if (params.enable_corner_refine)
+        std::cout << "  corner_self_thresh = " << params.corner_self_thresh
+                  << "  (e2d < 이 값 → 단일 벽 corner를 planar로 정정)\n";
 
     std::cout << "\n";
 }

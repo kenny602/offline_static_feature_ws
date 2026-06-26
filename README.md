@@ -95,6 +95,69 @@ Both are `PointXYZRGBNormal`: `XYZ = centroid`, `RGB = class color`
 `curvature = residual`. In RViz, add a `PointCloud2` display (RGB) plus a
 `Normals` display on the same topic to see orientation arrows.
 
+## Corner False-Positive Refinement (2D horizontal self-gate)
+
+`pillar_classifier`는 CORNER로 분류된 pillar 중 **건물 벽면에서 normal fluctuation
+때문에 잘못 corner로 잡힌 것(false positive)** 을 다시 surface(PLANAR)로 되돌린다.
+진짜 corner는 두 평면이 만나는 교선(ㄴ자)이거나 기둥·표지판 같은 선형 구조(pole)인데,
+오탐은 대부분 **하나의 큰 평면 내부의 normal 흔들림**이다.
+
+판별은 pillar **자기 점 분포만** 사용한다(이웃 검사 없음 → online↔offline 라벨이
+시점·밀도에 무관하게 일관 → data association / pose optimization에 유리):
+
+1. 후보 pillar에서 **천장·바닥(최상단 `k_max`·최하단 `k_min` voxel)을 제외**한 중간
+   voxel만 사용한다. (천장/바닥은 수평면이라 `(x,y)`로 퍼져 판별을 오염시키므로 제외.
+   pillar는 voxel을 z로 쌓은 구조라 3D PCA가 항상 선형이어서 **수평 분포**를 봐야 한다.)
+2. 중간 voxel 포인트의 **`(x,y)` 2×2 수평 공분산** 두 고윳값으로
+   `e2d = λ_minor / λ_major ∈ [0,1]` 을 계산한다.
+   - 직선(단일 벽)          → `e2d ≈ 0`  → **PLANAR로 정정** (순수 surface, voxel-corner 미탐지)
+   - ㄴ자(corner)·원반(pole) → `e2d ≈ 1` → **CORNER 유지** (pole 자동 보존)
+3. `e2d < corner_self_thresh` 이면 단일 벽으로 보고 강등한다. 중간 voxel이 2개 미만이라
+   2×2가 정의되지 않으면 보수적으로 CORNER를 유지한다.
+
+메인 dynamic-제거(sphericity) PCA는 건드리지 않는 독립 계산이며, CORNER 후보당
+2×2 한 번이라 비용은 사실상 0이다. 진입점: `src/pillar_pca.cpp`의
+`middleHorizontalRatio()` + `classifyAllPillars()` 내 CORNER 분기.
+
+#### 영어
+
+Alongside classification, `pillar_classifier` reverts **corner false positives on
+building walls** — caused by per-voxel normal fluctuation inside a single large plane —
+back to surface (PLANAR). A genuine corner is the intersection of two planes (an "L")
+or a linear structure such as a pole/sign; the false positives are neither.
+
+The test uses **only the pillar's own point distribution** (no neighborhood search, so
+online and offline yield consistent labels regardless of viewpoint/density):
+
+1. Exclude the **top (`k_max`) and bottom (`k_min`) voxels** (ceiling/floor) and keep the
+   middle voxels. Ceiling/floor are horizontal surfaces that spread in `(x,y)` and would
+   contaminate the test; a pillar is a vertical stack so its full 3D PCA is always linear,
+   hence we look at the horizontal distribution.
+2. From the middle points' **`(x,y)` 2×2 horizontal covariance**, compute
+   `e2d = λ_minor / λ_major ∈ [0,1]`:
+   - line (single wall)        → `e2d ≈ 0`  → **revert to PLANAR** (pure surface, no voxel-corner)
+   - L (corner) / disk (pole)  → `e2d ≈ 1` → **keep CORNER** (poles preserved automatically)
+3. Demote when `e2d < corner_self_thresh`; if fewer than 2 middle voxels make the 2×2
+   undefined, keep CORNER (conservative).
+
+This is independent of the dynamic-removal (sphericity) PCA and costs one 2×2 per corner
+candidate. Entry point: `middleHorizontalRatio()` and the CORNER branch of
+`classifyAllPillars()` in `src/pillar_pca.cpp`.
+
+### Parameters (`params.yaml`)
+
+| 키                     | 기본값  | 의미                                                       |
+|------------------------|---------|------------------------------------------------------------|
+| `enable_corner_refine` | `1`     | 2D self-gate로 corner 오탐을 surface로 정정                 |
+| `corner_self_thresh`   | `0.15`  | `e2d`가 이 값 미만이면 단일 벽 → PLANAR (높일수록 더 정정)  |
+
+#### 영어
+
+| key                    | default | meaning                                                         |
+|------------------------|---------|-----------------------------------------------------------------|
+| `enable_corner_refine` | `1`     | revert corner false positives to surface via the 2D self-gate   |
+| `corner_self_thresh`   | `0.15`  | demote to PLANAR when `e2d` is below this (higher = more)        |
+
 ## Data
 
 Place local PCD input data under ignored data folders such as:

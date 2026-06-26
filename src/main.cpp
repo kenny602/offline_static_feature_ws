@@ -346,6 +346,7 @@ int main(int argc, char **argv)
     int span_dyn_cnt=0, fill_dyn_cnt=0;
     int voxel_corner_cnt=0, wall_pillar_cnt=0;
     int corner_ds_removed=0;
+    int corner_refined_cnt=0;
 
     auto result = classifyAllPillars(
         pillar_map, params,
@@ -354,7 +355,7 @@ int main(int argc, char **argv)
         voxel_dyn_cnt, pillar_min_cnt, pillar_dyn_cnt,
         span_dyn_cnt,  fill_dyn_cnt,
         voxel_corner_cnt, wall_pillar_cnt,
-        corner_ds_removed);
+        corner_ds_removed, corner_refined_cnt);
 
     auto t3 = std::chrono::steady_clock::now();
     double ms2 = std::chrono::duration<double,std::milli>(t3-t2).count();
@@ -438,6 +439,11 @@ int main(int argc, char **argv)
               << "  (" << (total>0?100.0*(corner_cnt-voxel_corner_cnt)/total:0.0) << " %)\n"
               << "    Corner voxel  (빨강): " << voxel_corner_cnt
               << "  (" << (total>0?100.0*voxel_corner_cnt/total:0.0) << " %)\n";
+
+    if (params.enable_corner_refine)
+        std::cout << "    [corner refine] 2D self-gate로 corner→planar 정정: "
+                  << corner_refined_cnt << " 포인트 (e2d < "
+                  << params.corner_self_thresh << ")\n";
 
     if (params.use_voxel_corner)
         std::cout << "    [voxel corner] 탐지 대상 벽 pillar 수: " << wall_pillar_cnt
