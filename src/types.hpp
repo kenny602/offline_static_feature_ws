@@ -243,23 +243,6 @@ struct ClassifyParams
     int    use_voxel_corner  = 1;
     double corner_multiplier = 5.0;  // median 대비 배수
 
-    // --- Corner 다운샘플링 (Centroid) ---
-    // CORNER로 분류된 voxel의 포인트를 voxel centroid 1점으로 대표
-    //   ĉ_v = (1/N_v) Σ p_i
-    // ImMesh에서 edge mesh를 일관되게 생성하기 위한 전처리
-    // 0 = 사용 안 함 (모든 corner 포인트 출력)
-    // 1 = 사용 (voxel당 centroid 1점 출력)
-    int    use_corner_downsample = 0;
-
-    // --- Planar(surface) feature voxel-filter 다운샘플 ---
-    // offline static feature map의 planar 점을 voxel당 centroid 1점으로 축약
-    // (online과 동일 방식, scan/map matching KD-Tree 입력용).
-    // 전체 map은 bbox가 커서 일반 VoxelGrid는 작은 leaf에서 정수 인덱스
-    // 오버플로가 나므로 ApproximateVoxelGrid(해시)로 적용한다.
-    // 0 = 사용 안 함, 1 = 사용
-    int    use_planar_downsample = 1;
-    float  planar_leaf           = 0.1f;  // [m] surface 다운샘플 복셀 크기
-
     // --- [신규] Geometric primitive map (per-class voxel filter) ---
     // 분류된 voxel의 캐시 PCA(normal=u3, direction=u1, λ)를 재사용해 voxel마다
     // geometric primitive(centroid + normal/direction + residual)를 만든다.

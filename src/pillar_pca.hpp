@@ -48,7 +48,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     int &out_fill_dynamic_count,    // sandwich pillar 내 bot/top 외 voxel 제거
     int &out_voxel_corner_count,    // PLANAR 벽 pillar 내 빨간색 voxel corner 포인트 수
     int &out_wall_pillar_count,     // per-voxel corner 탐지 대상 벽 pillar 수
-    int &out_corner_ds_removed,     // FPS 다운샘플링으로 제거된 corner 포인트 수
     int &out_corner_refined_count); // [신규] 2D self-gate로 corner→planar 정정된 포인트 수
 
 // ── Geometric primitive map (per-class voxel filter) ─────────────────────

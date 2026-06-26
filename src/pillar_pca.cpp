@@ -223,19 +223,6 @@ Label classifyPillar(const PCAResult &pca, const NormalConsistency &nc,
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-//  Voxel Centroid
-//
-//  voxel 내 모든 포인트의 산술 평균 좌표를 계산한다.
-//  반환값은 합성 좌표 (원본 포인트 아님).
-// ─────────────────────────────────────────────────────────────────────────
-static Eigen::Vector3f voxelCentroid(const std::vector<Eigen::Vector3f> &pts)
-{
-    Eigen::Vector3f c = Eigen::Vector3f::Zero();
-    for (const auto &p : pts) c += p;
-    return c / static_cast<float>(pts.size());
-}
-
-// ─────────────────────────────────────────────────────────────────────────
 //  Geometric primitive map (per-class voxel filter)
 //
 //  분류 완료된 색상 클라우드에서 살아남은 voxel을 클래스별로 모아 voxel마다
@@ -460,7 +447,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     int &out_fill_dynamic_count,
     int &out_voxel_corner_count,
     int &out_wall_pillar_count,
-    int &out_corner_ds_removed,
     int &out_corner_refined_count)
 {
     pcl::PointCloud<pcl::PointXYZRGB>::Ptr output(
@@ -486,7 +472,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     out_fill_dynamic_count  = 0;
     out_voxel_corner_count  = 0;
     out_wall_pillar_count   = 0;
-    out_corner_ds_removed   = 0;
     out_corner_refined_count= 0;
 
     enum class EmitKind : uint8_t { PLANAR, CORNER, VOXEL_CORNER };
@@ -496,7 +481,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         int64_t voxel_k;
         pcl::PointXYZRGB point;
         EmitKind kind;
-        int ds_removed;
     };
 
     std::vector<EmittedPoint> emitted_points;
@@ -513,14 +497,13 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
                                int64_t voxel_k,
                                const Eigen::Vector3f &pt,
                                uint8_t r, uint8_t g, uint8_t b,
-                               EmitKind kind,
-                               int ds_removed = 0) {
+                               EmitKind kind) {
         pcl::PointXYZRGB p;
         p.x = pt.x(); p.y = pt.y(); p.z = pt.z();
         p.r = r; p.g = g; p.b = b;
         if (needs_post_filter)
         {
-            emitted_points.push_back({key, voxel_k, p, kind, ds_removed});
+            emitted_points.push_back({key, voxel_k, p, kind});
             return;
         }
 
@@ -532,13 +515,11 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         else if (kind == EmitKind::CORNER)
         {
             out_corner_count += 1;
-            out_corner_ds_removed += ds_removed;
         }
         else
         {
             out_corner_count += 1;
             out_voxel_corner_count += 1;
-            out_corner_ds_removed += ds_removed;
         }
     };
 
@@ -1010,20 +991,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         uint8_t r=0, g=0, b=0;
         if (lbl == Label::CORNER)
         {
-            if (params.use_corner_downsample)
-            {
-                // Per-voxel centroid: 각 voxel의 포인트 평균 좌표 1점 출력
-                //   ĉ_v = (1/N_v) Σ p_i
-                for (const auto *vox : ptr->voxels)
-                {
-                    if (!vox) continue;
-                    Eigen::Vector3f c = voxelCentroid(vox->points);
-                    addEmittedPoint(kv.first, vox->k_index, c, 0, 0, 255,
-                                    EmitKind::CORNER,
-                                    static_cast<int>(vox->points.size()) - 1);
-                }
-                continue;  // 일괄 출력 건너뜀
-            }
             r=0; g=0; b=255;
         }
         else // PLANAR -> voxel corner 결정
@@ -1056,21 +1023,10 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
                         {
                             const auto *vox = ptr->voxels[vi];
                             if (!vox) continue;
-                            if (params.use_corner_downsample)
-                            {
-                                Eigen::Vector3f c = voxelCentroid(vox->points);
-                                addEmittedPoint(
-                                    kv.first, vox->k_index, c,
-                                    255, 0, 0, EmitKind::VOXEL_CORNER,
-                                    static_cast<int>(vox->points.size()) - 1);
-                            }
-                            else
-                            {
-                                for (const auto &pt : vox->points)
-                                    addEmittedPoint(kv.first, vox->k_index,
-                                                    pt, 255, 0, 0,
-                                                    EmitKind::VOXEL_CORNER);
-                            }
+                            for (const auto &pt : vox->points)
+                                addEmittedPoint(kv.first, vox->k_index,
+                                                pt, 255, 0, 0,
+                                                EmitKind::VOXEL_CORNER);
                         }
                         else
                         {
@@ -1211,7 +1167,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     {
         if (unknown_remove_keys.find(ep.key) != unknown_remove_keys.end())
         {
-            out_fill_dynamic_count += 1 + ep.ds_removed;
+            out_fill_dynamic_count += 1;
             continue;
         }
 
@@ -1219,7 +1175,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         if (hr_it != height_remove_voxel_keys.end() &&
             hr_it->second.find(ep.voxel_k) != hr_it->second.end())
         {
-            out_fill_dynamic_count += 1 + ep.ds_removed;
+            out_fill_dynamic_count += 1;
             continue;
         }
 
@@ -1231,13 +1187,11 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         else if (ep.kind == EmitKind::CORNER)
         {
             out_corner_count += 1;
-            out_corner_ds_removed += ep.ds_removed;
         }
         else
         {
             out_corner_count += 1;
             out_voxel_corner_count += 1;
-            out_corner_ds_removed += ep.ds_removed;
         }
     }
 

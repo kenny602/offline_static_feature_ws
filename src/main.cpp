@@ -345,7 +345,6 @@ int main(int argc, char **argv)
     int voxel_dyn_cnt=0, pillar_min_cnt=0, pillar_dyn_cnt=0;
     int span_dyn_cnt=0, fill_dyn_cnt=0;
     int voxel_corner_cnt=0, wall_pillar_cnt=0;
-    int corner_ds_removed=0;
     int corner_refined_cnt=0;
 
     auto result = classifyAllPillars(
@@ -355,7 +354,7 @@ int main(int argc, char **argv)
         voxel_dyn_cnt, pillar_min_cnt, pillar_dyn_cnt,
         span_dyn_cnt,  fill_dyn_cnt,
         voxel_corner_cnt, wall_pillar_cnt,
-        corner_ds_removed, corner_refined_cnt);
+        corner_refined_cnt);
 
     auto t3 = std::chrono::steady_clock::now();
     double ms2 = std::chrono::duration<double,std::milli>(t3-t2).count();
@@ -429,8 +428,7 @@ int main(int argc, char **argv)
     int total = planar_cnt+corner_cnt
                 +voxel_min_removed
                 +voxel_dyn_cnt+pillar_min_cnt+pillar_dyn_cnt
-                +span_dyn_cnt +fill_dyn_cnt
-                +corner_ds_removed;
+                +span_dyn_cnt +fill_dyn_cnt;
 
     std::cout << "\n  --- 분류 결과 (포인트 기준) ---\n"
               << "    Planar        (흰색): " << planar_cnt
@@ -451,19 +449,6 @@ int main(int argc, char **argv)
                   << "    [voxel corner] corner_multiplier = " << params.corner_multiplier << "\n"
                   << (wall_pillar_cnt == 0 ?
                       "    [voxel corner] ※ 탐지 대상 pillar 0개 → use_span_filter 확인 필요\n" : "");
-
-    if (params.use_corner_downsample)
-    {
-        int corner_original = corner_cnt + corner_ds_removed;
-        double ratio = corner_original > 0
-            ? 100.0 * corner_cnt / corner_original : 0.0;
-        std::cout << "  --- Corner Centroid 다운샘플링 ---\n"
-                  << "    방식: voxel당 centroid 1점  (c = (1/N) * sum(pi))\n"
-                  << "    원본 corner 포인트: " << corner_original << "\n"
-                  << "    Centroid 후 유지:   " << corner_cnt
-                  << "  (" << ratio << " %)\n"
-                  << "    제거:               " << corner_ds_removed << "\n";
-    }
 
     std::cout << "  --- 제거 ---\n"
               << "    n_voxel_min 제거:   " << voxel_min_removed
@@ -512,31 +497,6 @@ int main(int argc, char **argv)
     { std::cerr<<"  오류: surface PCD 저장 실패.\n"; return 1; }
     std::cout << "  저장 완료. surface 포인트 수: "
               << surface_result->size() << "\n";
-
-    // ── planar(surface) voxel-filter 다운샘플 → KD-Tree 입력용 (_surface_ds) ──
-    // 전체 map은 bbox가 커서 일반 VoxelGrid는 작은 leaf에서 정수 인덱스
-    // 오버플로(다운샘플 미적용)가 나므로 ApproximateVoxelGrid(해시)로 적용.
-    if (params.use_planar_downsample && surface_result && !surface_result->empty())
-    {
-        pcl::PointCloud<pcl::PointXYZRGB>::Ptr surface_ds(
-            new pcl::PointCloud<pcl::PointXYZRGB>());
-        pcl::ApproximateVoxelGrid<pcl::PointXYZRGB> avg;
-        avg.setInputCloud(surface_result);
-        avg.setLeafSize(params.planar_leaf, params.planar_leaf, params.planar_leaf);
-        avg.filter(*surface_ds);
-        surface_ds->width  = static_cast<uint32_t>(surface_ds->size());
-        surface_ds->height = 1;
-        surface_ds->is_dense = true;
-
-        const std::string surface_ds_output =
-            addSuffixBeforeExtension(output_pcd, "_surface_ds");
-        std::cout << "Planar surface 다운샘플 저장 중: " << surface_ds_output << " ...\n";
-        if (!saveFeatureCloud(surface_ds_output, surface_ds))
-        { std::cerr<<"  오류: surface_ds PCD 저장 실패.\n"; return 1; }
-        std::cout << "  저장 완료. surface_ds 포인트 수: "
-                  << surface_result->size() << " → " << surface_ds->size()
-                  << " (leaf=" << params.planar_leaf << " m)\n";
-    }
 
     // ── [신규] Geometric primitive map (per-class voxel filter) ────────────
     //   분류 voxel 캐시 PCA 재사용 + 클래스별 voxel filter로 primitive 생성.

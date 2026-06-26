@@ -54,9 +54,6 @@ static bool loadConfig(const std::string &path,
         // I/O 경로
         if      (key == "input_pcd")       input_pcd                = val;
         else if (key == "output_pcd")      output_pcd               = val;
-        // 전처리 - 다운샘플링
-        else if (key == "use_planar_downsample") params.use_planar_downsample = std::stoi(val);
-        else if (key == "planar_leaf")     params.planar_leaf       = std::stof(val);
         // 전처리 - RANSAC 좌표계 정렬
         else if (key == "use_floor_align")     params.use_floor_align     = std::stoi(val);
         else if (key == "floor_ransac_thresh") params.floor_ransac_thresh = std::stof(val);
@@ -102,8 +99,6 @@ static bool loadConfig(const std::string &path,
         // Corner 추가 판별
         else if (key == "use_voxel_corner")    params.use_voxel_corner    = std::stoi(val);
         else if (key == "corner_multiplier")   params.corner_multiplier   = std::stod(val);
-        // Corner 다운샘플링 (FPS)
-        else if (key == "use_corner_downsample") params.use_corner_downsample = std::stoi(val);
         // [신규] Geometric primitive map (per-class voxel filter)
         else if (key == "enable_primitive_map") params.enable_primitive_map = std::stoi(val);
         else if (key == "v_store_surface")      params.v_store_surface      = std::stof(val);
@@ -202,14 +197,6 @@ static void printConfig(const ClassifyParams &params,
               << (params.use_voxel_corner ? " (ON)\n" : " (OFF)\n");
     if (params.use_voxel_corner)
         std::cout << " corner_multiplier = " << params.corner_multiplier << "\n";
- 
-    std::cout << "  use_corner_downsample = " << params.use_corner_downsample
-              << (params.use_corner_downsample ? " (ON, Centroid)\n" : " (OFF)\n");
-
-    std::cout << "  use_planar_downsample = " << params.use_planar_downsample
-              << (params.use_planar_downsample ? " (ON, ApproximateVoxelGrid)\n" : " (OFF)\n");
-    if (params.use_planar_downsample)
-        std::cout << "  planar_leaf        = " << params.planar_leaf << " m\n";
 
     std::cout << "  enable_primitive_map  = " << params.enable_primitive_map
               << (params.enable_primitive_map ? " (ON)\n" : " (OFF)\n");

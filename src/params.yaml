@@ -25,7 +25,7 @@
 
 # 노은역
 input_pcd:     /home/rain/data/ETRI_노은역/PCD_RESULT/raw_map.pcd
-output_pcd:    /home/rain/offline_static_feature_ws/src/output_corner_define_pcd/ETRI_노은역/downsampled/ETRI_10cm.pcd
+output_pcd:    /home/rain/offline_static_feature_ws/src/output_corner_define_pcd/ETRI_노은역/BALM_downsampled/ETRI.pcd
 
 # ── 전처리 순서 ───────────────────────────────────────────────────
 # [1] RANSAC 바닥 보정 → z축 수직 정렬
@@ -141,8 +141,8 @@ unknown_sparse_fill_thresh: 0.2
 # ── Idea 1: Sphericity ────────────────────────────────────────────
 # S = λ3/λ1
 # S >= s_thresh → DYNAMIC 제거
-# 낮출수록 dynamic 제거 엄격 / 높일수록 완화
 # s_thresh: 0.001
+# 낮출수록 dynamic 제거 엄격 / 높일수록 완화
 s_thresh: 0.01
 # s_thresh: 0.999
 
@@ -172,21 +172,6 @@ use_voxel_corner:  1
 # 높을수록 엄격 (경계 voxel만 corner), 낮을수록 완화
 corner_multiplier: 5.0
 
-# ── Corner 다운샘플링 (FPS) ──────────────────────────────────────
-# CORNER voxel 내 포인트를 Farthest Point Sampling으로 간추림
-# ImMesh 입력 시 edge mesh 품질 개선 목적
-# 0 = 사용 안 함 (원본 corner 포인트 전량 출력)
-# 1 = 사용 (voxel당 corner_fps_k 개 FPS 샘플링)
-use_corner_downsample: 0
-
-# ── Planar(surface) 다운샘플 (ApproximateVoxelGrid) ───────────────
-# offline static feature map의 planar 점을 voxel당 centroid 1점으로 축약.
-# scan/map matching KD-Tree 입력용. 전체 map은 bbox가 커서 해시 기반
-# ApproximateVoxelGrid 사용(일반 VoxelGrid는 작은 leaf에서 오버플로).
-# use_planar_downsample: 0 = 사용 안 함, 1 = 사용
-use_planar_downsample: 1
-planar_leaf: 0.1            # [m] surface 다운샘플 복셀 크기
-
 # ── [신규] Geometric primitive map (per-class voxel filter) ───────
 # 분류된 voxel의 캐시 PCA(normal=u3, direction=u1, λ)를 재사용해
 # voxel마다 geometric primitive(centroid + normal/direction + residual)를
@@ -198,7 +183,7 @@ planar_leaf: 0.1            # [m] surface 다운샘플 복셀 크기
 enable_primitive_map: 1
 v_store_surface: 0.2       # [m] surface primitive voxel filter (하이퍼파라미터)
 v_store_edge:    0.05      # [m] corner  primitive voxel filter (하이퍼파라미터)
-min_points_per_cell: 1     # primitive cell 최소 점 수 게이트 (1=비어있지 않은 셀 모두)
+min_points_per_cell: 3     # primitive cell 최소 점 수 게이트 (1=비어있지 않은 셀 모두)
 
 # ── [신규] Corner 오탐 정정 (2D 수평 self-gate) ───────────────────
 # CORNER로 분류된 pillar 중 '단일 벽면에서 normal fluctuation으로 생긴 오탐'을
