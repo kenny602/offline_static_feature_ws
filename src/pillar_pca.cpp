@@ -373,6 +373,71 @@ void buildPrimitiveMaps(
 
 
 // ─────────────────────────────────────────────────────────────────────────
+//  Corner 오탐 정정용 2D 수평 PCA (self-gate, Option B)
+//
+//  CORNER 후보 pillar의 천장·바닥(최상단 k_max·최하단 k_min voxel)을 제외한
+//  "중간" voxel 포인트들의 (x,y) 2×2 공분산을 구해 두 고윳값 비
+//  e2d = λ_minor / λ_major (λ_major ≥ λ_minor ≥ 0) 를 반환한다.
+//    - 직선(단일 벽)          : 수평이 1D → e2d ≈ 0
+//    - ㄴ자(corner)·원반(pole) : 수평이 2D → e2d ≈ 1
+//  중간 voxel 포인트가 2개 미만이면 -1(판정 불가)을 반환한다.
+//  (z·메인 dynamic-게이트 PCA는 건드리지 않는 독립 계산.)
+// ─────────────────────────────────────────────────────────────────────────
+static double middleHorizontalRatio(const PillarData &pillar)
+{
+    int64_t k_min = std::numeric_limits<int64_t>::max();
+    int64_t k_max = std::numeric_limits<int64_t>::lowest();
+    for (const auto *vox : pillar.voxels)
+    {
+        if (!vox) continue;
+        if (vox->k_index < k_min) k_min = vox->k_index;
+        if (vox->k_index > k_max) k_max = vox->k_index;
+    }
+    if (k_max <= k_min) return -1.0;  // 중간 층 없음 (단층/2층)
+
+    // 1) 중간 voxel(천장·바닥 제외) (x,y) 평균
+    double sx = 0.0, sy = 0.0;
+    uint64_t n = 0;
+    for (const auto *vox : pillar.voxels)
+    {
+        if (!vox || vox->k_index == k_min || vox->k_index == k_max) continue;
+        for (const auto &p : vox->points)
+        { sx += static_cast<double>(p.x()); sy += static_cast<double>(p.y()); ++n; }
+    }
+    if (n < 2) return -1.0;
+    const double mx = sx / static_cast<double>(n);
+    const double my = sy / static_cast<double>(n);
+
+    // 2) (x,y) 2×2 공분산
+    double cxx = 0.0, cxy = 0.0, cyy = 0.0;
+    for (const auto *vox : pillar.voxels)
+    {
+        if (!vox || vox->k_index == k_min || vox->k_index == k_max) continue;
+        for (const auto &p : vox->points)
+        {
+            const double dx = static_cast<double>(p.x()) - mx;
+            const double dy = static_cast<double>(p.y()) - my;
+            cxx += dx * dx; cxy += dx * dy; cyy += dy * dy;
+        }
+    }
+    const double inv = 1.0 / static_cast<double>(n);
+    cxx *= inv; cxy *= inv; cyy *= inv;
+
+    // 3) 2×2 대칭행렬 고윳값 (closed-form)
+    const double tr  = cxx + cyy;
+    const double det = cxx * cyy - cxy * cxy;
+    double disc = tr * tr * 0.25 - det;
+    if (disc < 0.0) disc = 0.0;
+    const double s = std::sqrt(disc);
+    const double l_major = 0.5 * tr + s;
+    const double l_minor = 0.5 * tr - s;
+    if (l_major < 1e-12) return -1.0;
+    double e2d = l_minor / l_major;
+    if (e2d < 0.0) e2d = 0.0;
+    return e2d;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
 //  전체 pillar 분류
 //
 //  필터링 순서:
@@ -395,7 +460,8 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     int &out_fill_dynamic_count,
     int &out_voxel_corner_count,
     int &out_wall_pillar_count,
-    int &out_corner_ds_removed)
+    int &out_corner_ds_removed,
+    int &out_corner_refined_count)
 {
     pcl::PointCloud<pcl::PointXYZRGB>::Ptr output(
         new pcl::PointCloud<pcl::PointXYZRGB>());
@@ -421,6 +487,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     out_voxel_corner_count  = 0;
     out_wall_pillar_count   = 0;
     out_corner_ds_removed   = 0;
+    out_corner_refined_count= 0;
 
     enum class EmitKind : uint8_t { PLANAR, CORNER, VOXEL_CORNER };
     struct EmittedPoint
@@ -918,6 +985,23 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         if (lbl == Label::DYNAMIC || lbl == Label::SKIP)
         { out_pillar_dynamic_count += static_cast<int>(ptr->point_count); continue; }
 
+        // ── [신규] Corner 오탐 정정 (2D 수평 self-gate, Option B) ──────────
+        //   CORNER 후보의 천장·바닥(k_max·k_min voxel) 제외 후 중간 voxel의
+        //   (x,y) 2×2 PCA로 e2d=λ_minor/λ_major 산정. 단일 벽(직선, e2d 작음)이면
+        //   normal fluctuation에 의한 오탐 → PLANAR로 정정(순수 surface, voxel-corner
+        //   미탐지). 원반(pole)·ㄴ자(corner)는 e2d가 높아 그대로 CORNER 유지.
+        bool refined_planar = false;
+        if (params.enable_corner_refine && lbl == Label::CORNER)
+        {
+            const double e2d = middleHorizontalRatio(*ptr);
+            if (e2d >= 0.0 && e2d < params.corner_self_thresh)
+            {
+                out_corner_refined_count += static_cast<int>(ptr->point_count);
+                lbl = Label::PLANAR;
+                refined_planar = true;
+            }
+        }
+
         storeSurvivedPillar(kv.first, *ptr);
         if (needs_unknown_filter && is_wall_pillar)
             unknown_candidate_keys.push_back(kv.first);
@@ -944,7 +1028,8 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         }
         else // PLANAR -> voxel corner 결정
         {
-            if (params.use_voxel_corner &&
+            if (!refined_planar &&   // 2D self-gate로 정정된 단일 벽은 순수 surface로
+                params.use_voxel_corner &&
                 is_wall_pillar &&
                 nc.valid &&
                 nc.theta_v.size() == ptr->voxels.size() &&

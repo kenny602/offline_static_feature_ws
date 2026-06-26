@@ -199,3 +199,14 @@ enable_primitive_map: 1
 v_store_surface: 0.2       # [m] surface primitive voxel filter (하이퍼파라미터)
 v_store_edge:    0.05      # [m] corner  primitive voxel filter (하이퍼파라미터)
 min_points_per_cell: 1     # primitive cell 최소 점 수 게이트 (1=비어있지 않은 셀 모두)
+
+# ── [신규] Corner 오탐 정정 (2D 수평 self-gate) ───────────────────
+# CORNER로 분류된 pillar 중 '단일 벽면에서 normal fluctuation으로 생긴 오탐'을
+# PLANAR(surface)로 되돌린다. 천장·바닥(최상단·최하단 voxel)을 제외한 중간 voxel의
+# (x,y) 2×2 수평 PCA로 e2d = λ_minor/λ_major 를 구한다.
+#   직선(단일 벽)          → e2d ≈ 0   → PLANAR로 정정(순수 surface)
+#   ㄴ자(corner)·원반(pole) → e2d ≈ 1   → CORNER 유지 (pole 자동 보존)
+# 이웃 검사 없이 pillar 자체 분포만 보므로 online↔offline 라벨이 일관됨.
+# 메인 dynamic-제거(sphericity) PCA는 건드리지 않음.
+enable_corner_refine: 1
+corner_self_thresh:   0.15   # e2d < 이 값이면 단일 벽 → PLANAR (높일수록 더 많이 정정)
