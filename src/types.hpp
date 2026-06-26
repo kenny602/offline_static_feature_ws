@@ -269,4 +269,12 @@ struct ClassifyParams
     float  v_store_surface       = 0.2f;  // [m] surface primitive voxel filter
     float  v_store_edge          = 0.05f; // [m] corner  primitive voxel filter
     int    min_points_per_cell   = 1;     // primitive cell 최소 점 수 게이트
+
+    // --- [신규] Corner 오탐 정정 (2D 수평 self-gate) ---
+    // CORNER로 분류된 pillar 중 '단일 벽(수평 분포가 직선)'을 PLANAR로 되돌린다.
+    // 천장·바닥(최상단·최하단 voxel) 제외 후 중간 voxel의 (x,y) 2×2 PCA로
+    // e2d = λ_minor/λ_major 계산: 직선→0, ㄴ자(corner)·원반(pole)→~1.
+    // e2d < corner_self_thresh 이면 단일 벽 → PLANAR로 강등. (메인 PCA·이웃 미사용)
+    int    enable_corner_refine  = 1;     // 0 = 사용 안 함, 1 = 사용
+    double corner_self_thresh    = 0.15;  // e2d 임계 (이 미만이면 단일 벽 → PLANAR)
 };
