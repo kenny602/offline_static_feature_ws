@@ -19,8 +19,8 @@
 //       (Rodrigues 공식, v = n_floor × ẑ, c = n_floor · ẑ)
 //    5. 전체 포인트에 R 적용 후 floor inlier 평균 z가 0이 되도록 평행이동
 // ─────────────────────────────────────────────────────────────────────────
-pcl::PointCloud<pcl::PointXYZ>::Ptr correctFloorAlignment(
-    const pcl::PointCloud<pcl::PointXYZ>::Ptr &cloud,
+pcl::PointCloud<pcl::PointXYZI>::Ptr correctFloorAlignment(
+    const pcl::PointCloud<pcl::PointXYZI>::Ptr &cloud,
     const ClassifyParams &params,
     Eigen::Matrix3f &out_R,
     float &out_floor_z)
@@ -165,10 +165,10 @@ pcl::PointCloud<pcl::PointXYZ>::Ptr correctFloorAlignment(
               << floor_z_shift << " m → 보정 후 floor z=0\n";
 
     // ── Step 4. 전체 포인트에 R 적용 + z 평행이동 ────────────────────────
-    pcl::PointCloud<pcl::PointXYZ>::Ptr corrected(
-        new pcl::PointCloud<pcl::PointXYZ>());
+    pcl::PointCloud<pcl::PointXYZI>::Ptr corrected(
+        new pcl::PointCloud<pcl::PointXYZI>());
     corrected->reserve(cloud->size());
- 
+
     for (const auto &pt : cloud->points)
     {
         if (!std::isfinite(pt.x)||!std::isfinite(pt.y)||!std::isfinite(pt.z))
@@ -176,8 +176,9 @@ pcl::PointCloud<pcl::PointXYZ>::Ptr correctFloorAlignment(
         Eigen::Vector3f p(pt.x, pt.y, pt.z);
         Eigen::Vector3f q = R * p;
         q(2) -= floor_z_shift;
-        pcl::PointXYZ out;
+        pcl::PointXYZI out;
         out.x = q(0); out.y = q(1); out.z = q(2);
+        out.intensity = pt.intensity;   // 좌표 변환과 무관 → 그대로 보존
         corrected->push_back(out);
     }
     corrected->width    = static_cast<uint32_t>(corrected->points.size());
@@ -192,8 +193,8 @@ pcl::PointCloud<pcl::PointXYZ>::Ptr correctFloorAlignment(
 //
 //  floor alignment 이후 호출 전제. z 상위 N% 제거 = 천장 근처 포인트 제거.
 // ─────────────────────────────────────────────────────────────────────────
-pcl::PointCloud<pcl::PointXYZ>::Ptr cropPointsAboveZ(
-    const pcl::PointCloud<pcl::PointXYZ>::Ptr &cloud,
+pcl::PointCloud<pcl::PointXYZI>::Ptr cropPointsAboveZ(
+    const pcl::PointCloud<pcl::PointXYZI>::Ptr &cloud,
     float cut_percentile)
 {
     // z 임계값 계산 (상위 cut_percentile% 자르기)
@@ -209,9 +210,9 @@ pcl::PointCloud<pcl::PointXYZ>::Ptr cropPointsAboveZ(
     keep_idx = std::max(0, std::min(keep_idx, static_cast<int>(z_vals.size()) - 1));
     float z_cut = z_vals[keep_idx];
 
-    // z < z_cut 인 포인트만 보존
-    pcl::PointCloud<pcl::PointXYZ>::Ptr cropped(
-        new pcl::PointCloud<pcl::PointXYZ>());
+    // z < z_cut 인 포인트만 보존 (포인트를 통째로 복사하므로 intensity도 따라간다)
+    pcl::PointCloud<pcl::PointXYZI>::Ptr cropped(
+        new pcl::PointCloud<pcl::PointXYZI>());
     cropped->reserve(static_cast<size_t>(z_vals.size() *
                                          (100.0f - cut_percentile) / 100.0f));
     for (const auto &pt : cloud->points)
@@ -236,7 +237,7 @@ pcl::PointCloud<pcl::PointXYZ>::Ptr cropPointsAboveZ(
 //  VoxelPoints 에 k_index 저장 (span 필터에서 사용)
 // ───────────────────────────────────────
 void buildVoxelAndPillarMap(
-    const pcl::PointCloud<pcl::PointXYZ>::Ptr &cloud,
+    const pcl::PointCloud<pcl::PointXYZI>::Ptr &cloud,
     const ClassifyParams &params,
     std::unordered_map<VoxelKey,  VoxelPoints, VoxelKeyHash>  &voxel_map,
     std::unordered_map<PillarKey, PillarData,  PillarKeyHash> &pillar_map,
@@ -262,6 +263,7 @@ void buildVoxelAndPillarMap(
         auto &vdat = voxel_map[key];
         vdat.k_index = key.k;
         vdat.points.emplace_back(pt.x, pt.y, pt.z);
+        vdat.intensities.push_back(pt.intensity);   // points와 인덱스 동기
     }
 
     if (pillar_map.empty())

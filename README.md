@@ -158,6 +158,35 @@ candidate. Entry point: `middleHorizontalRatio()` and the CORNER branch of
 | `enable_corner_refine` | `1`     | revert corner false positives to surface via the 2D self-gate   |
 | `corner_self_thresh`   | `0.15`  | demote to PLANAR when `e2d` is below this (higher = more)        |
 
+## Output Point Type (rgb / intensity)
+
+입력 PCD의 `intensity`는 로드 시점부터 `VoxelPoints::intensities`에 points와
+같은 인덱스로 보존되어 출력까지 그대로 전달된다. 분류(PCA·normal 일관성·필터)는
+intensity를 전혀 사용하지 않으므로 이 설정은 분류 결과를 바꾸지 않는다.
+
+적용 대상은 `<output>.pcd` / `<output>_corner.pcd` / `<output>_surface.pcd` 세
+파일이다. primitive map은 방향과 residual을 담아야 하므로 이 설정과 무관하게 항상
+`PointXYZRGBNormal`로 저장된다.
+
+입력에 `intensity` 필드가 없으면 (헤더를 먼저 읽어 확인) 경고를 출력하고 값은 0으로
+채워진다.
+
+### Parameters (`params.yaml`)
+
+| 키                  | 기본값 | 의미                                              |
+|---------------------|--------|---------------------------------------------------|
+| `output_point_type` | `0`    | `0` = `x y z rgb` (클래스 색), `1` = `x y z intensity` |
+
+#### 영어
+
+| key                 | default | meaning                                                     |
+|---------------------|---------|-------------------------------------------------------------|
+| `output_point_type` | `0`     | `0` = `x y z rgb` (class color), `1` = `x y z intensity`     |
+
+RViz tip: intensity 분포는 롱테일인 경우가 많다 (ETRI 노은역 맵 기준 median 29,
+p99 270, max 11204). Intensity 채널 컬러링 시 min/max를 auto로 두면 대부분의 점이
+한 색으로 뭉개지므로 `0 ~ p99` 정도로 수동 지정할 것.
+
 ## Data
 
 Place local PCD input data under ignored data folders such as:

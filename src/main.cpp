@@ -52,60 +52,89 @@ static std::string addSuffixBeforeExtension(const std::string &path,
     return path.substr(0, dot) + suffix + path.substr(dot);
 }
 
-static void splitFeatureClasses(
-    const pcl::PointCloud<pcl::PointXYZRGB>::Ptr &features,
-    pcl::PointCloud<pcl::PointXYZRGB>::Ptr &corners,
-    pcl::PointCloud<pcl::PointXYZRGB>::Ptr &surfaces)
+// 클래스 색(rgb)으로 corner / surface를 나눈다. intensity 배열도 같은 순서로
+// 함께 분배해 cloud와 인덱스 대응을 유지한다.
+static void splitFeatureClasses(const ClassifiedCloud &features,
+                                ClassifiedCloud &corners,
+                                ClassifiedCloud &surfaces)
 {
-    corners.reset(new pcl::PointCloud<pcl::PointXYZRGB>());
-    surfaces.reset(new pcl::PointCloud<pcl::PointXYZRGB>());
-    corners->reserve(features->size());
-    surfaces->reserve(features->size());
+    corners.cloud.reset(new pcl::PointCloud<pcl::PointXYZRGB>());
+    surfaces.cloud.reset(new pcl::PointCloud<pcl::PointXYZRGB>());
+    corners.intensity.clear();
+    surfaces.intensity.clear();
 
-    for (const auto &pt : features->points)
+    const size_t n = features.cloud ? features.cloud->size() : 0;
+    corners.cloud->reserve(n);
+    surfaces.cloud->reserve(n);
+    corners.intensity.reserve(n);
+    surfaces.intensity.reserve(n);
+
+    for (size_t i = 0; i < n; ++i)
     {
+        const auto &pt = features.cloud->points[i];
         const bool is_surface =
             pt.r > 200 && pt.g > 200 && pt.b > 200;
-        if (is_surface)
-            surfaces->push_back(pt);
-        else
-            corners->push_back(pt);
+        ClassifiedCloud &dst = is_surface ? surfaces : corners;
+        dst.cloud->push_back(pt);
+        dst.intensity.push_back(
+            (i < features.intensity.size()) ? features.intensity[i] : 0.0f);
     }
 
-    corners->width = static_cast<uint32_t>(corners->size());
-    corners->height = 1;
-    corners->is_dense = true;
-    surfaces->width = static_cast<uint32_t>(surfaces->size());
-    surfaces->height = 1;
-    surfaces->is_dense = true;
+    for (ClassifiedCloud *c : {&corners, &surfaces})
+    {
+        c->cloud->width    = static_cast<uint32_t>(c->cloud->size());
+        c->cloud->height   = 1;
+        c->cloud->is_dense = true;
+    }
 }
 
-static bool saveFeatureCloud(
-    const std::string &path,
-    const pcl::PointCloud<pcl::PointXYZRGB>::Ptr &cloud)
+// 빈 클라우드용 헤더. PCL은 rgb 필드를 TYPE U 로 기록하므로 그 포맷을 따른다.
+static bool writeEmptyFeaturePCD(const std::string &path, int output_point_type)
 {
-    if (!cloud || cloud->empty())
-    {
-        std::ofstream out(path.c_str(), std::ios::out | std::ios::trunc);
-        if (!out.is_open())
-            return false;
-        out << "# .PCD v0.7 - Point Cloud Data file format\n"
-            << "VERSION 0.7\n"
-            << "FIELDS x y z rgb\n"
-            << "SIZE 4 4 4 4\n"
-            << "TYPE F F F F\n"
-            << "COUNT 1 1 1 1\n"
-            << "WIDTH 0\n"
-            << "HEIGHT 1\n"
-            << "VIEWPOINT 0 0 0 1 0 0 0\n"
-            << "POINTS 0\n"
-            << "DATA ascii\n";
-        return true;
-    }
+    std::ofstream out(path.c_str(), std::ios::out | std::ios::trunc);
+    if (!out.is_open())
+        return false;
+    const bool as_intensity = (output_point_type == 1);
+    out << "# .PCD v0.7 - Point Cloud Data file format\n"
+        << "VERSION 0.7\n"
+        << "FIELDS x y z " << (as_intensity ? "intensity" : "rgb") << "\n"
+        << "SIZE 4 4 4 4\n"
+        << "TYPE F F F "   << (as_intensity ? "F" : "U") << "\n"
+        << "COUNT 1 1 1 1\n"
+        << "WIDTH 0\n"
+        << "HEIGHT 1\n"
+        << "VIEWPOINT 0 0 0 1 0 0 0\n"
+        << "POINTS 0\n"
+        << "DATA ascii\n";
+    return true;
+}
+
+// output_point_type: 0 = x y z rgb (PointXYZRGB), 1 = x y z intensity (PointXYZI)
+static bool saveFeatureCloud(const std::string &path,
+                             const ClassifiedCloud &fc,
+                             int output_point_type)
+{
+    if (!fc.cloud || fc.cloud->empty())
+        return writeEmptyFeaturePCD(path, output_point_type);
 
     try
     {
-        return pcl::io::savePCDFileBinary(path, *cloud) >= 0;
+        if (output_point_type != 1)
+            return pcl::io::savePCDFileBinary(path, *fc.cloud) >= 0;
+
+        pcl::PointCloud<pcl::PointXYZI> out;
+        out.resize(fc.cloud->size());
+        for (size_t i = 0; i < fc.cloud->size(); ++i)
+        {
+            const pcl::PointXYZRGB &s = fc.cloud->points[i];
+            pcl::PointXYZI &d = out.points[i];
+            d.x = s.x; d.y = s.y; d.z = s.z;
+            d.intensity = (i < fc.intensity.size()) ? fc.intensity[i] : 0.0f;
+        }
+        out.width    = static_cast<uint32_t>(out.size());
+        out.height   = 1;
+        out.is_dense = true;
+        return pcl::io::savePCDFileBinary(path, out) >= 0;
     }
     catch (const std::exception &e)
     {
@@ -164,8 +193,33 @@ int main(int argc, char **argv)
  
     // ── [1/4] PCD 로드 ────────────────────────────────────────────────────
     std::cout << "[1/3] PCD 로드 중: " << input_pcd << " ...\n";
-    pcl::PointCloud<pcl::PointXYZ>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZ>());
-    if (pcl::io::loadPCDFile<pcl::PointXYZ>(input_pcd, *cloud) < 0)
+
+    // 입력에 intensity 필드가 있는지 헤더만 먼저 확인한다.
+    // 없으면 PointXYZI 로드 시 intensity가 전부 0이 되므로 미리 경고한다.
+    bool input_has_intensity = false;
+    {
+        pcl::PCDReader reader;
+        pcl::PCLPointCloud2 header;
+        Eigen::Vector4f origin;
+        Eigen::Quaternionf orientation;
+        int version = 0, data_type = 0;
+        unsigned int data_idx = 0;
+        if (reader.readHeader(input_pcd, header, origin, orientation,
+                              version, data_type, data_idx) >= 0)
+        {
+            for (const auto &field : header.fields)
+                if (field.name == "intensity") input_has_intensity = true;
+        }
+    }
+    if (!input_has_intensity)
+        std::cout << "  ※ 입력 PCD에 intensity 필드 없음 → intensity는 0으로 채워짐\n"
+                  << (params.output_point_type == 1
+                          ? "  ※ 경고: output_point_type=1 인데 입력에 intensity가 "
+                            "없어 전부 0인 PCD가 저장됩니다.\n"
+                          : "");
+
+    pcl::PointCloud<pcl::PointXYZI>::Ptr cloud(new pcl::PointCloud<pcl::PointXYZI>());
+    if (pcl::io::loadPCDFile<pcl::PointXYZI>(input_pcd, *cloud) < 0)
     { std::cerr<<"  오류: PCD 파일을 열 수 없습니다.\n"; return 1; }
     std::cout << "  로드 완료. 포인트 수: " << cloud->size() << "\n\n";
  
@@ -472,13 +526,16 @@ int main(int argc, char **argv)
               << "  분류 소요 시간: " << ms2 << " ms\n\n";
 
     // ── PCD 저장 ──────────────────────────────────────────────────────────
-    std::cout << "결과 저장 중: " << output_pcd << " ...\n";
-    if (!saveFeatureCloud(output_pcd, result))
+    std::cout << "결과 저장 중: " << output_pcd << " ...\n"
+              << "  출력 필드: "
+              << (params.output_point_type == 1 ? "x y z intensity\n"
+                                                : "x y z rgb\n");
+    if (!saveFeatureCloud(output_pcd, result, params.output_point_type))
     { std::cerr<<"  오류: PCD 저장 실패.\n"; return 1; }
-    std::cout << "  저장 완료. 출력 포인트 수: " << result->size() << "\n";
+    std::cout << "  저장 완료. 출력 포인트 수: " << result.cloud->size() << "\n";
 
-    pcl::PointCloud<pcl::PointXYZRGB>::Ptr corner_result;
-    pcl::PointCloud<pcl::PointXYZRGB>::Ptr surface_result;
+    ClassifiedCloud corner_result;
+    ClassifiedCloud surface_result;
     splitFeatureClasses(result, corner_result, surface_result);
 
     const std::string corner_output =
@@ -487,16 +544,16 @@ int main(int argc, char **argv)
         addSuffixBeforeExtension(output_pcd, "_surface");
 
     std::cout << "Corner line 저장 중: " << corner_output << " ...\n";
-    if (!saveFeatureCloud(corner_output, corner_result))
+    if (!saveFeatureCloud(corner_output, corner_result, params.output_point_type))
     { std::cerr<<"  오류: corner PCD 저장 실패.\n"; return 1; }
     std::cout << "  저장 완료. corner 포인트 수: "
-              << corner_result->size() << "\n";
+              << corner_result.cloud->size() << "\n";
 
     std::cout << "Planar surface 저장 중: " << surface_output << " ...\n";
-    if (!saveFeatureCloud(surface_output, surface_result))
+    if (!saveFeatureCloud(surface_output, surface_result, params.output_point_type))
     { std::cerr<<"  오류: surface PCD 저장 실패.\n"; return 1; }
     std::cout << "  저장 완료. surface 포인트 수: "
-              << surface_result->size() << "\n";
+              << surface_result.cloud->size() << "\n";
 
     // ── [신규] Geometric primitive map (per-class voxel filter) ────────────
     //   분류 voxel 캐시 PCA 재사용 + 클래스별 voxel filter로 primitive 생성.
@@ -505,7 +562,9 @@ int main(int argc, char **argv)
     {
         pcl::PointCloud<pcl::PointXYZRGBNormal>::Ptr surf_prim, edge_prim;
         int prim_surf = 0, prim_edge = 0, prim_rej = 0;
-        buildPrimitiveMaps(result, voxel_map, params,
+        // primitive map은 방향·residual을 담아야 하므로 output_point_type과
+        // 무관하게 항상 PointXYZRGBNormal로 저장한다.
+        buildPrimitiveMaps(result.cloud, voxel_map, params,
                            surf_prim, edge_prim,
                            prim_surf, prim_edge, prim_rej);
 

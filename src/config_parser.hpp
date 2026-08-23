@@ -80,11 +80,6 @@ static bool loadConfig(const std::string &path,
         else if (key == "use_phi_weight")      params.use_phi_weight      = std::stoi(val);
         else if (key == "phi_mean_thresh")     params.phi_mean_thresh     = std::stod(val);
         else if (key == "phi_std_thresh")      params.phi_std_thresh      = std::stod(val);
-        // Unknown-space proxy 필터
-        else if (key == "use_unknown_space_filter") params.use_unknown_space_filter = std::stoi(val);
-        else if (key == "unknown_radius")           params.unknown_radius           = std::stoi(val);
-        else if (key == "unknown_ratio_thresh")     params.unknown_ratio_thresh     = std::stod(val);
-        else if (key == "unknown_sparse_fill_thresh") params.unknown_sparse_fill_thresh = std::stod(val);
         // Voxel / Pillar
         else if (key == "voxel_size")      params.voxel_size        = std::stof(val);
         else if (key == "n_voxel_min")     params.n_voxel_min       = std::stoi(val);
@@ -107,8 +102,17 @@ static bool loadConfig(const std::string &path,
         // [신규] Corner 오탐 정정 (2D 수평 self-gate)
         else if (key == "enable_corner_refine") params.enable_corner_refine = std::stoi(val);
         else if (key == "corner_self_thresh")   params.corner_self_thresh   = std::stod(val);
+        // [신규] 출력 PCD 필드 구성
+        else if (key == "output_point_type")    params.output_point_type    = std::stoi(val);
         else
             std::cerr << "[config] 알 수 없는 키 무시: " << key << "\n";
+    }
+
+    if (params.output_point_type != 0 && params.output_point_type != 1)
+    {
+        std::cerr << "[config] output_point_type 은 0 또는 1 이어야 합니다 (입력: "
+                  << params.output_point_type << "). 0으로 대체합니다.\n";
+        params.output_point_type = 0;
     }
     return true;
 }
@@ -170,17 +174,8 @@ static void printConfig(const ClassifyParams &params,
                   << "  phi_mean_thresh        = " << params.phi_mean_thresh
                   << " rad (" << params.phi_mean_thresh * r2d << " deg, 천장 없음 분기)\n"
                   << "  phi_std_thresh         = " << params.phi_std_thresh
-                  << " rad (" << params.phi_std_thresh * r2d << " deg, 천장 없음 분기)\n"
-                  << "  use_unknown_space_filter = " << params.use_unknown_space_filter
-                  << (params.use_unknown_space_filter ? " (ON)\n" : " (OFF)\n");
+                  << " rad (" << params.phi_std_thresh * r2d << " deg, 천장 없음 분기)\n";
 
-    if (params.use_span_filter && params.use_unknown_space_filter)
-        std::cout << "  unknown_radius         = " << params.unknown_radius
-                  << " pillar\n"
-                  << "  unknown_ratio_thresh   = " << params.unknown_ratio_thresh << "\n"
-                  << "  unknown_sparse_fill_thresh = "
-                  << params.unknown_sparse_fill_thresh << "\n";
- 
     std::cout << "  voxel_size         = " << params.voxel_size   << " m\n"
               << "  n_voxel_min        = " << params.n_voxel_min  << "\n"
               << "  n_pillar_min       = " << params.n_pillar_min << "\n"
@@ -210,6 +205,11 @@ static void printConfig(const ClassifyParams &params,
     if (params.enable_corner_refine)
         std::cout << "  corner_self_thresh = " << params.corner_self_thresh
                   << "  (e2d < 이 값 → 단일 벽 corner를 planar로 정정)\n";
+
+    std::cout << "  output_point_type  = " << params.output_point_type
+              << (params.output_point_type == 1
+                      ? "  (x y z intensity — 메인/corner/surface)\n"
+                      : "  (x y z rgb — 메인/corner/surface)\n");
 
     std::cout << "\n";
 }

@@ -25,7 +25,7 @@
 
 # 노은역
 input_pcd:     /home/rain/data/ETRI_노은역/PCD_RESULT/raw_map.pcd
-output_pcd:    /home/rain/offline_static_feature_ws/src/output_corner_define_pcd/ETRI_노은역/BALM_downsampled/ETRI.pcd
+output_pcd:    /home/rain/offline_static_feature_ws/src/output_corner_define_pcd/ETRI_노은역/BALM_downsampled/corner_refine/ETRI_xyzi.pcd
 
 # ── 전처리 순서 ───────────────────────────────────────────────────
 # [1] RANSAC 바닥 보정 → z축 수직 정렬
@@ -76,7 +76,7 @@ use_span_filter:     1
 # voxel_size=0.1m 기준: 10 → 1.0m, 15 → 1.5m
 H_min_voxel:         10
 
-# 바닥 부착 낮은 객체/gap 아래 component 제거만 따로 제어
+# 바닥 부착 낮은 객체/gap 아래 component 제거만 따로 제어 (동적 객체 제거용)
 # 0 = 끔 (기본 span/fill 필터는 유지), 1 = 켬
 use_low_object_filter: 1
 
@@ -103,7 +103,7 @@ fill_ratio_thresh:   0.4
 horiz_normal_thresh: 0.9
 # horiz_normal_thresh: 0.001
 
-# ── local floor 대비 수평 voxel 높이 필터 ───────────────────────
+# ── local floor 대비 수평 voxel 높이 필터 (나뭇잎 제거용) ───────────────────────
 # voxel 1개짜리 pillar 또는 span/fill 필터에서 바닥/천장 후보로 살아남은
 # 수평 voxel이 주변 bottom voxel median보다 이 값 이상 높으면 제거한다.
 # 0 = 사용 안 함, 1 = 사용
@@ -125,18 +125,6 @@ phi_mean_thresh:   0.4  # [rad] ≈ 20° : 이 이하 → 수직 우세
 phi_std_thresh:    0.4  # [rad] ≈ 15° : 이 이하 → 일관됨
 # phi_mean_thresh:   0.999   # [rad] ≈ 20° : 이 이하 → 수직 우세
 # phi_std_thresh:    0.999   # [rad] ≈ 15° : 이 이하 → 일관됨
-
-# ── Unknown-space proxy 필터 ─────────────────────────────────────
-# pillar_pca.cpp의 Case 2A에서 벽처럼 보이는 pillar(is_wall_phi)에 대해 주변 반경 R의
-# sparse-neighbor 비율 rho_unknown을 계산한다.
-# target pillar의 k_min=K0, neighbor pillar의 k_max=K1로 두고,
-# neighbor가 K0~K1 사이에서 차지한 voxel 비율이 낮으면 sparse로 본다.
-# rho_unknown = sparse neighbor 수 / 관측된 neighbor pillar 수 (void 제외)
-# 0 = 사용 안 함, 1 = 사용
-use_unknown_space_filter: 0
-unknown_radius:           5
-unknown_ratio_thresh:     0.2
-unknown_sparse_fill_thresh: 0.2
 
 # ── Idea 1: Sphericity ────────────────────────────────────────────
 # S = λ3/λ1
@@ -180,7 +168,7 @@ corner_multiplier: 5.0
 # 출력: <output>_surface_primitives.pcd / <output>_corner_primitives.pcd
 #   PointXYZRGBNormal — RGB=클래스색, Normal=u3(surface)/u1(edge), curvature=residual
 #   RViz: PointCloud2(RGB)로 색 + Normals display로 방향 화살표 동시 확인
-enable_primitive_map: 1
+enable_primitive_map: 0
 v_store_surface: 0.2       # [m] surface primitive voxel filter (하이퍼파라미터)
 v_store_edge:    0.05      # [m] corner  primitive voxel filter (하이퍼파라미터)
 min_points_per_cell: 3     # primitive cell 최소 점 수 게이트 (1=비어있지 않은 셀 모두)
@@ -193,5 +181,18 @@ min_points_per_cell: 3     # primitive cell 최소 점 수 게이트 (1=비어�
 #   ㄴ자(corner)·원반(pole) → e2d ≈ 1   → CORNER 유지 (pole 자동 보존)
 # 이웃 검사 없이 pillar 자체 분포만 보므로 online↔offline 라벨이 일관됨.
 # 메인 dynamic-제거(sphericity) PCA는 건드리지 않음.
-enable_corner_refine: 1
-corner_self_thresh:   0.15   # e2d < 이 값이면 단일 벽 → PLANAR (높일수록 더 많이 정정)
+enable_corner_refine: 0
+corner_self_thresh:   0.25   # e2d < 이 값이면 단일 벽 → PLANAR (높일수록 더 많이 정정)
+
+# ── [신규] 출력 PCD 필드 구성 ──────────────────────────────────────
+# 입력 PCD의 intensity를 출력까지 그대로 전달한다 (분류에는 사용 안 함).
+# 0 = x y z rgb        분류 클래스 색 (흰색=surface, 파랑=corner pillar, 빨강=corner voxel)
+# 1 = x y z intensity  원본 LiDAR intensity (시각화용)
+# 적용 대상: <output>.pcd / <output>_corner.pcd / <output>_surface.pcd
+# primitive map(_surface_primitives / _corner_primitives)은 방향·residual을
+# 담아야 하므로 이 설정과 무관하게 항상 PointXYZRGBNormal로 저장된다.
+#
+# ※ RViz 팁: ETRI 노은역 맵의 intensity는 median 29, p99 270, max 11204 로
+#   롱테일이 심하다. Intensity 채널 컬러링 시 min/max를 auto가 아니라
+#   0 ~ 270 정도로 수동 지정해야 대비가 산다.
+output_point_type: 1

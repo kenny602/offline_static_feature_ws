@@ -33,9 +33,20 @@ Label classifyPillar(const PCAResult       &pca,
                      const NormalConsistency &nc,
                      const ClassifyParams   &params);
 
+// ── 분류 결과 ─────────────────────────────────────────────────────────────
+//  cloud 와 intensity 는 같은 인덱스로 대응하는 병렬 배열이다.
+//  출력 PCD 타입을 params.output_point_type 으로 고를 수 있어야 하므로
+//  (0=x y z rgb, 1=x y z intensity) 클래스 색과 원본 intensity를 저장
+//  시점까지 함께 들고 다닌다. 분류 자체는 intensity를 전혀 사용하지 않는다.
+struct ClassifiedCloud
+{
+    pcl::PointCloud<pcl::PointXYZRGB>::Ptr cloud;
+    std::vector<float>                     intensity;
+};
+
 // ── 전체 pillar 순회 → 색상 포인트 클라우드 생성 ─────────────────────────
 // per-pillar 천장 판정 + 통합 필터링
-pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
+ClassifiedCloud classifyAllPillars(
     const std::unordered_map<PillarKey, PillarData, PillarKeyHash> &pillar_map,
     const ClassifyParams &params,
     float floor_z_ref,

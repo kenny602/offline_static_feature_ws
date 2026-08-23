@@ -434,7 +434,7 @@ static double middleHorizontalRatio(const PillarData &pillar)
 //                          k_min/k_max 근방만 유지, 사이 제거
 //  [4] normal 일관성     : PLANAR vs CORNER 분류
 // ─────────────────────────────────────────────────────────────────────────
-pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
+ClassifiedCloud classifyAllPillars(
     const std::unordered_map<PillarKey, PillarData, PillarKeyHash> &pillar_map,
     const ClassifyParams &params,
     float floor_z_ref,
@@ -451,10 +451,8 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
 {
     pcl::PointCloud<pcl::PointXYZRGB>::Ptr output(
         new pcl::PointCloud<pcl::PointXYZRGB>());
-    const bool needs_unknown_filter =
-        params.use_unknown_space_filter && params.unknown_radius > 0;
+    std::vector<float> output_intensity;   // output->points 와 인덱스 동기
     const bool needs_height_filter = params.use_floor_height_filter;
-    const bool needs_post_filter = needs_unknown_filter || needs_height_filter;
 
     // output points 재할당 최소화를 위한 reserve
     //   대략 입력 포인트 수 정도를 최대로 가정 (동적 객체 제거로 실제로는 더 적음)
@@ -462,6 +460,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     for (const auto &kv : pillar_map)
         total_input_points += kv.second.point_count;
     output->points.reserve(total_input_points);
+    output_intensity.reserve(total_input_points);
 
     out_planar_count        = 0;
     out_corner_count        = 0;
@@ -480,34 +479,36 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         PillarKey key;
         int64_t voxel_k;
         pcl::PointXYZRGB point;
+        float intensity;
         EmitKind kind;
     };
 
     std::vector<EmittedPoint> emitted_points;
-    if (needs_post_filter)
+    if (needs_height_filter)
         emitted_points.reserve(total_input_points);
     std::unordered_map<PillarKey, PillarData, PillarKeyHash> survived_map;
-    if (needs_post_filter)
+    if (needs_height_filter)
         survived_map.reserve(pillar_map.size());
-    std::vector<PillarKey> unknown_candidate_keys;
     std::unordered_map<PillarKey, std::unordered_set<int64_t>, PillarKeyHash>
         height_filter_voxel_keys;
 
     auto addEmittedPoint = [&](const PillarKey &key,
                                int64_t voxel_k,
                                const Eigen::Vector3f &pt,
+                               float intensity,
                                uint8_t r, uint8_t g, uint8_t b,
                                EmitKind kind) {
         pcl::PointXYZRGB p;
         p.x = pt.x(); p.y = pt.y(); p.z = pt.z();
         p.r = r; p.g = g; p.b = b;
-        if (needs_post_filter)
+        if (needs_height_filter)
         {
-            emitted_points.push_back({key, voxel_k, p, kind});
+            emitted_points.push_back({key, voxel_k, p, intensity, kind});
             return;
         }
 
         output->push_back(p);
+        output_intensity.push_back(intensity);
         if (kind == EmitKind::PLANAR)
         {
             out_planar_count += 1;
@@ -523,8 +524,23 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         }
     };
 
+    // ── 공통 헬퍼: voxel의 모든 포인트를 지정 색/kind로 방출 ──────────────
+    //  intensities는 points와 병렬 배열이지만, 방어적으로 길이를 확인해
+    //  없는 경우 0을 쓴다 (intensity 필드가 없는 입력 PCD 대비).
+    auto emitVoxelPoints = [&](const PillarKey &key,
+                               const VoxelPoints *vox,
+                               uint8_t r, uint8_t g, uint8_t b,
+                               EmitKind kind) {
+        if (!vox) return;
+        const size_t n_int = vox->intensities.size();
+        for (size_t pi = 0; pi < vox->points.size(); ++pi)
+            addEmittedPoint(key, vox->k_index, vox->points[pi],
+                            (pi < n_int) ? vox->intensities[pi] : 0.0f,
+                            r, g, b, kind);
+    };
+
     auto storeSurvivedVoxel = [&](const PillarKey &key, const VoxelPoints *vox) {
-        if (!needs_post_filter || !vox) return;
+        if (!needs_height_filter || !vox) return;
         PillarData pd;
         pd.point_count = vox->points.size();
         pd.voxels.push_back(vox);
@@ -532,7 +548,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     };
 
     auto storeSurvivedPillar = [&](const PillarKey &key, const PillarData &pillar) {
-        if (!needs_post_filter) return;
+        if (!needs_height_filter) return;
         survived_map[key] = pillar;
     };
 
@@ -552,9 +568,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         storeSurvivedVoxel(key, vox);
         if (needs_height_filter && use_height_filter)
             height_filter_voxel_keys[key].insert(vox->k_index);
-        for (const auto &pt : vox->points)
-            addEmittedPoint(key, vox->k_index, pt, 255, 255, 255,
-                            EmitKind::PLANAR);
+        emitVoxelPoints(key, vox, 255, 255, 255, EmitKind::PLANAR);
     };
  
     // ── 공통 헬퍼: voxel normal과 z축 내적 (α) ──────────────────────────────
@@ -564,13 +578,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         if (!ensureVoxelPCA(*vox))
             return 0.0;
         return std::fabs(vox->normal.dot(z_axis));
-    };
-
-    auto kMinOfPillar = [](const PillarData &pillar) -> int64_t {
-        int64_t k_min = std::numeric_limits<int64_t>::max();
-        for (const auto *vox : pillar.voxels)
-            if (vox) k_min = std::min(k_min, vox->k_index);
-        return k_min;
     };
 
     auto bottomVoxelOfPillar = [](const PillarData &pillar)
@@ -984,8 +991,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         }
 
         storeSurvivedPillar(kv.first, *ptr);
-        if (needs_unknown_filter && is_wall_pillar)
-            unknown_candidate_keys.push_back(kv.first);
 
         // ── 색상 결정 ─────────────────────────────────────────────────────
         uint8_t r=0, g=0, b=0;
@@ -1019,24 +1024,14 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
 
                     for (size_t vi = 0; vi < ptr->voxels.size(); ++vi)
                     {
+                        const auto *vox = ptr->voxels[vi];
+                        if (!vox) continue;
                         if (nc.theta_valid[vi] && nc.theta_v[vi] > thresh_theta)
-                        {
-                            const auto *vox = ptr->voxels[vi];
-                            if (!vox) continue;
-                            for (const auto &pt : vox->points)
-                                addEmittedPoint(kv.first, vox->k_index,
-                                                pt, 255, 0, 0,
-                                                EmitKind::VOXEL_CORNER);
-                        }
+                            emitVoxelPoints(kv.first, vox, 255, 0, 0,
+                                            EmitKind::VOXEL_CORNER);
                         else
-                        {
-                            const auto *vox = ptr->voxels[vi];
-                            if (!vox) continue;
-                            for (const auto &pt : vox->points)
-                                addEmittedPoint(kv.first, vox->k_index,
-                                                pt, 255, 255, 255,
-                                                EmitKind::PLANAR);
-                        }
+                            emitVoxelPoints(kv.first, vox, 255, 255, 255,
+                                            EmitKind::PLANAR);
                     }
                     continue;
                 }
@@ -1048,89 +1043,9 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
 
         // ── 색상 일괄 적용 (CORNER pillar, 단순 PLANAR) ──────────────────
         for (const auto *vox : ptr->voxels)
-        {
-            if (!vox) continue;
-            for (const auto &pt : vox->points)
-                addEmittedPoint(kv.first, vox->k_index, pt, r, g, b,
-                                lbl == Label::CORNER ? EmitKind::CORNER
-                                                     : EmitKind::PLANAR);
-        }
-    }
-
-    // ── [5] 2-pass Unknown-space 필터 ───────────────────────────────────
-    // 최종 특징 분류까지 살아남은 wall-like pillar만 대상으로 sparse-neighbor
-    // ratio를 계산한다. void cell도 분모에 포함해 외벽 주변의 sparse 비율이
-    // 과하게 커지지 않도록 하고, 제거는 target pillar에만 적용한다.
-    std::unordered_set<PillarKey, PillarKeyHash> unknown_remove_keys;
-    if (needs_unknown_filter)
-    {
-        auto sparseNeighborsOf = [&](const PillarKey &key,
-                                     std::vector<PillarKey> &sparse_keys) -> double {
-            sparse_keys.clear();
-
-            auto target_it = survived_map.find(key);
-            if (target_it == survived_map.end() ||
-                target_it->second.voxels.empty())
-                return 0.0;
-
-            const int64_t target_k_min = kMinOfPillar(target_it->second);
-            if (target_k_min == std::numeric_limits<int64_t>::max())
-                return 0.0;
-
-            const int r = params.unknown_radius;
-            const int r2 = r * r;
-            int total_neighbors = 0;
-
-            for (int di = -r; di <= r; ++di)
-            {
-                for (int dj = -r; dj <= r; ++dj)
-                {
-                    if (di == 0 && dj == 0) continue;
-                    if (di * di + dj * dj > r2) continue;
-                    total_neighbors++;
-
-                    PillarKey nb{key.i + di, key.j + dj};
-                    auto nb_it = survived_map.find(nb);
-                    if (nb_it == survived_map.end() ||
-                        nb_it->second.voxels.empty())
-                        continue;  // void 또는 기존 필터에서 제거된 pillar
-
-                    const PillarData &neighbor = nb_it->second;
-                    int64_t neighbor_k_max = std::numeric_limits<int64_t>::lowest();
-                    int occupied_in_range = 0;
-                    for (const auto *vox : neighbor.voxels)
-                    {
-                        if (!vox) continue;
-                        neighbor_k_max = std::max(neighbor_k_max, vox->k_index);
-                        if (vox->k_index >= target_k_min)
-                            occupied_in_range++;
-                    }
-
-                    if (neighbor_k_max < target_k_min)
-                        continue;  // target 높이 구간과 겹치지 않는 낮은 floor류 제외
-
-                    const int64_t denom_k = neighbor_k_max - target_k_min + 1;
-                    const double local_fill =
-                        static_cast<double>(occupied_in_range) /
-                        static_cast<double>(denom_k);
-                    if (local_fill <= params.unknown_sparse_fill_thresh)
-                        sparse_keys.push_back(nb);
-                }
-            }
-
-            if (total_neighbors == 0) return 0.0;
-            return static_cast<double>(sparse_keys.size()) /
-                   static_cast<double>(total_neighbors);
-        };
-
-        std::vector<PillarKey> sparse_keys;
-        for (const PillarKey &key : unknown_candidate_keys)
-        {
-            const double rho_unknown = sparseNeighborsOf(key, sparse_keys);
-            if (rho_unknown < params.unknown_ratio_thresh) continue;
-
-            unknown_remove_keys.insert(key);
-        }
+            emitVoxelPoints(kv.first, vox, r, g, b,
+                            lbl == Label::CORNER ? EmitKind::CORNER
+                                                 : EmitKind::PLANAR);
     }
 
     // 최종 특징 분류까지 살아남은 pillar를 대상으로 주변 pillar의 바닥면 높이 평균의 median과 비교
@@ -1165,12 +1080,6 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
     // ── 최종 output 생성 및 생존 feature 카운트 ──────────────────────────
     for (const auto &ep : emitted_points)
     {
-        if (unknown_remove_keys.find(ep.key) != unknown_remove_keys.end())
-        {
-            out_fill_dynamic_count += 1;
-            continue;
-        }
-
         auto hr_it = height_remove_voxel_keys.find(ep.key);
         if (hr_it != height_remove_voxel_keys.end() &&
             hr_it->second.find(ep.voxel_k) != hr_it->second.end())
@@ -1180,6 +1089,7 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
         }
 
         output->push_back(ep.point);
+        output_intensity.push_back(ep.intensity);
         if (ep.kind == EmitKind::PLANAR)
         {
             out_planar_count += 1;
@@ -1197,5 +1107,9 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr classifyAllPillars(
 
     output->width=static_cast<uint32_t>(output->points.size());
     output->height=1; output->is_dense=true;
-    return output;
+
+    ClassifiedCloud result;
+    result.cloud     = output;
+    result.intensity = std::move(output_intensity);
+    return result;
 }

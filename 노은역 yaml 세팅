@@ -133,18 +133,6 @@ phi_std_thresh:    0.4  # [rad] ≈ 15° : 이 이하 → 일관됨
 # phi_mean_thresh:   0.999   # [rad] ≈ 20° : 이 이하 → 수직 우세
 # phi_std_thresh:    0.999   # [rad] ≈ 15° : 이 이하 → 일관됨
 
-# ── Unknown-space proxy 필터 ─────────────────────────────────────
-# pillar_pca.cpp의 Case 2A에서 벽처럼 보이는 pillar(is_wall_phi)에 대해 주변 반경 R의
-# sparse-neighbor 비율 rho_unknown을 계산한다.
-# target pillar의 k_min=K0, neighbor pillar의 k_max=K1로 두고,
-# neighbor가 K0~K1 사이에서 차지한 voxel 비율이 낮으면 sparse로 본다.
-# rho_unknown = sparse neighbor 수 / 관측된 neighbor pillar 수 (void 제외)
-# 0 = 사용 안 함, 1 = 사용
-use_unknown_space_filter: 0
-unknown_radius:           5
-unknown_ratio_thresh:     0.2
-unknown_sparse_fill_thresh: 0.2
-
 # ── Idea 1: Sphericity ────────────────────────────────────────────
 # S = λ3/λ1
 # S >= s_thresh → DYNAMIC 제거

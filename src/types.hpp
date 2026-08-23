@@ -63,6 +63,11 @@ struct VoxelPoints
     int64_t                      k_index; // voxel의 k 인덱스 (높이 방향)
     std::vector<Eigen::Vector3f> points;
 
+    // 입력 PCD의 intensity. points와 같은 인덱스로 대응하는 병렬 배열이다.
+    // 분류/PCA에는 쓰이지 않고 출력까지 값을 그대로 전달하기 위한 용도.
+    // 입력에 intensity 필드가 없으면 전부 0으로 채워진다.
+    std::vector<float>           intensities;
+
     // Voxel PCA는 span filter와 normal consistency에서 반복 참조된다.
     // mutable cache로 const 경로에서도 한 번만 계산해 재사용한다.
     mutable bool pca_computed = false;
@@ -207,14 +212,6 @@ struct ClassifyParams
     double phi_mean_thresh       = 0.35;  // [rad] ≈ 20° : 이 이하 → 수직 우세
     double phi_std_thresh        = 0.26;  // [rad] ≈ 15° : 이 이하 → 일관됨
 
-    // ---- Unknown-space proxy 필터 --------------------
-    // Case 2A에서 벽처럼 보이는 pillar에 대해 주변 pillar의
-    // target k_min 이상 구간 sparse 비율을 계산하여 차량/물체 측면을 제거한다.
-    int    use_unknown_space_filter = 0;
-    int    unknown_radius           = 3;    // 주변 탐색 반경 (pillar grid 단위)
-    double unknown_ratio_thresh     = 0.2;  // rho_unknown 이상이면 물체 후보
-    double unknown_sparse_fill_thresh = 0.3; // 이하 local fill이면 빈 공간 후보
-
     // --- Voxel / Pillar 구성 ---
     float  voxel_size      = 0.1f;  // [m]
     int    n_voxel_min     = 4;      // voxel 내 최소 포인트 수
@@ -260,4 +257,11 @@ struct ClassifyParams
     // e2d < corner_self_thresh 이면 단일 벽 → PLANAR로 강등. (메인 PCA·이웃 미사용)
     int    enable_corner_refine  = 1;     // 0 = 사용 안 함, 1 = 사용
     double corner_self_thresh    = 0.15;  // e2d 임계 (이 미만이면 단일 벽 → PLANAR)
+
+    // --- [신규] 출력 PCD 필드 구성 ---
+    // 0 = x y z rgb       (pcl::PointXYZRGB, 클래스 색)
+    // 1 = x y z intensity (pcl::PointXYZI, intensity 시각화용)
+    // 메인/corner/surface 출력에만 적용된다. primitive map은 방향·residual을
+    // 담아야 하므로 항상 PointXYZRGBNormal로 저장한다.
+    int    output_point_type     = 0;
 };
