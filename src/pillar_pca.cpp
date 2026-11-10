@@ -830,13 +830,14 @@ ClassifiedCloud classifyAllPillars(
             // ── Case 2A: fill_ratio 높음 → φ 통계로 벽/동적 판정 ─────────
             if (fill_ratio > params.fill_ratio_thresh)
             {
-                // k_min & k_max 제외한 중간 voxel로 φ mean/std 계산
+                // k_min 만 제외한 나머지 voxel 전부로 φ mean/std 계산 (표본 1개면 std=0, 평균 조건만 적용).
+                // online_static_feature_ws 와 같은 규칙 (2026-11-10): 2~3복셀 pillar도 검사를 받는다.
                 struct PhiSample { double phi; double w; };
                 std::vector<PhiSample> phi_list;
                 phi_list.reserve(ptr->voxels.size());
                 for (const auto *vox : ptr->voxels)
                 {
-                    if (!vox || vox == vox_bot || vox == vox_top) continue;
+                    if (!vox || vox == vox_bot) continue;
                     const double a = alphaOfVoxel(vox);
                     const double a_clamped = std::min(1.0, std::max(0.0, a));
                     const double w = (params.use_phi_weight == 1)
@@ -846,7 +847,7 @@ ClassifiedCloud classifyAllPillars(
                 }
  
                 bool is_wall_phi = false;
-                if (phi_list.size() >= 2)
+                if (!phi_list.empty())
                 {
                     double sum_w = 0.0;
                     double sum_phi = 0.0;
